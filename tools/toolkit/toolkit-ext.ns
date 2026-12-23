@@ -1,0 +1,29 @@
+// Build-time functions that Einstein's Toolkit adds to newt64 in C++ and that
+// plain newt64 lacks. Ported from Einstein's Toolkit/TToolkitScriptExt.cpp
+// (NSAddStepForm, NSStepDeclare) so newton-build.sh builds the same scripts.
+// Not ported: MakeIconFromFile, MakeBinaryFromString, MakeBinaryFromARM,
+// MakeBinaryFromARMFile, PatchFileFromARM.
+
+global AddStepForm(form, child)
+begin
+    if not IsFrame(form) then Throw('|evt.ex.msg|, "AddStepForm: first argument should be a view form");
+    if not IsFrame(child) then Throw('|evt.ex.msg|, "AddStepForm: second argument should be a view form");
+    if not (HasSlot(form, 'stepChildren) and IsArray(form.stepChildren)) then
+        form.stepChildren := [];
+    AddArraySlot(form.stepChildren, child);
+    nil;
+end;
+
+global StepDeclare(form, ref, sym)
+begin
+    if not IsFrame(form) then Throw('|evt.ex.msg|, "StepDeclare: first argument should be a view form");
+    if not IsFrame(ref) then Throw('|evt.ex.msg|, "StepDeclare: second argument should be a view form");
+    if not IsSymbol(sym) then Throw('|evt.ex.msg|, "StepDeclare: third argument should be a symbol");
+    if not (HasSlot(form, 'stepAllocateContext) and IsArray(form.stepAllocateContext)) then
+        form.stepAllocateContext := [];
+    AddArraySlot(form.stepAllocateContext, sym);
+    AddArraySlot(form.stepAllocateContext, ref);
+    form.(sym) := nil;
+    ref.preallocatedContext := sym;
+    nil;
+end;

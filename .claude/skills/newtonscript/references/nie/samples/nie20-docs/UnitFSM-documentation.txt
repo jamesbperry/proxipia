@@ -1,0 +1,360 @@
+unitFSM (+ unitState + unitEvent)
+by Jim Schram
+Copyright 1997 by Apple Computer, Inc. All rights reserved
+Version 2 - September 11, 1997
+
+Introduction
+============
+
+unitFSM is a set of three user protos designed to make writing finite state machines (FSMs) much easier. Any state machine you create using unitFSM will require the Newton Internet Enabler version 2.0 or later on the user's Newton device (the protos used by unitFSM are published as unit references by NIE).
+
+There are two fundamental approaches to organizing your unitFSM code:
+
+The first approach is to use a Newton Toolkit (NTK) layout as the container for the FSM. This allows you to use NTK's browser windows to view and edit your code, and ensures the maximum amount of validation checking at compile time.
+
+The second approach is to place your FSM code in a text file. This is handy if you use an application to generate the finite state machine structure, or simply prefer to edit the code using your favorite text editor. Note that build-time FSM validation is limited with this method.
+
+With both approaches, you must call a compile time function to connect everything together and validate your FSM.
+
+
+NTK Layout Approach
+===================
+
+To use unitFSM, create a new layout in NTK and drag out a unitFSM user proto "view". Inside unitFSM, drag out unitState "views" which represent the various states of your machine. Inside each state, drag out unitEvent "views" which represent the various events each state can handle. Add viewBounds slots as necessary.
+
+NOTE: As your FSM layout becomes larger and more complex, the time required by NTK to open the layout file in layout mode increases substantially. This is due to the sibling justification of each state and event within the FSM. If this becomes an annoyance, simply delete the viewJustify slots of unitState and unitFSM. Browser mode performance is not affected by these slots.
+
+Switch to the NTK browser view of your unitFSM implementation, and give each layout object a descriptive name or phrase using the "Template Info" feature of NTK. This info is purely for your own use; unitFSM does not use it. Now, add declareSelf slots containing a symbol to identify each event, state, and the finite state machine itself in each of these "views."
+
+For each event, add an Action method if the event will perform work. A nil Action slot or no Action method at all is acceptable (it just means this event has no work to perform). Action methods may have zero or more parameters (refer to the documentation on fsm:DoEvent(...) for more information).
+
+For each event, add nextState slots containing the symbol of the next state the finite state machine should enter after the event's Action method completes. A nil nextState slot or no nextState slot at all indicates the machine should remain in the current state after the Action method completes.
+
+For each event which processes the next event "atomically" (without returning to the main NewtonScript event loop) add a nextNoIdle slot with the value true. A nil nextNoIdle slot, or no nextNoIdle slot at all, will cause the FSM to return to the main NewtonScript event loop as soon as the event's returns. Note that consecutive nextNoIdle-enabled events will not cause the stack to expand, as the decision to return to the main event loop is handled by the outer loop of the FSM interpreter.
+
+For each state which is a terminal state, add a terminal slot with the value true. A terminal state indicates the machine is in a "disposable" condition. When the finite state machine is instantiated, it is placed in the Genesis state (a required state). You must manually add a unitState "view" with a declareSelf slot containing the value 'Genesis before your finite state machine will compile. Genesis is a terminal state because the machine simply "exists" at this point; no special clean up is required in order to dispose of the machine other than calling the Dispose or Release methods. Note that NewtonScript's automatic garbage collection mechanism will not clean up the underlying FSM data structures if you simply remove all references to your FSM object. In this respect, FSMs are like views.
+
+Lastly, add an afterScript slot to your unitFSM implementation and insert the following statement:
+
+call kUnitFSMCleanUpFunc with (thisView, UNIT_InetProtos, 'protoFSM);
+
+This function converts the data structures created by NTK's layout editor into "pure" finite state machine structures used by unitFSM. For example, all viewBounds, viewJustify, and unnecessary _proto slots are stripped.
+
+
+Text Files Approach
+===================
+
+This approach uses text files to describe the entire FSM. You have the option of defining the mechanics of the state machine separate from its execution context using two files (handy for FSM generator applications) or in the same file using DefineGlobalConstant. If using the two file approach, each file must construct and return a single frame (see the NTK Load function documentation for more info).
+
+Which approach you choose is a matter of personal preference, though generally speaking, a single text file per FSM is the most convenient and understandable.
+
+The FSM structure component is defined as follows:
+
+DefineGlobalConstant(
+  'kExampleFSMStructure,
+  { Genesis:    { terminal: true,
+                  Create:   { nextState:  'StateStart,
+                              Action:     func(answer)
+                                          begin
+                                            fMyAnswer := answer;
+                                            print(answer);
+                                          end,  },  },
+    
+    StateStart: { Event1:   { nextState:  'State1,
+                              nextNoIdle: true,
+                              Action:     func()
+                                          begin
+                                            :DoEvent('Event2, nil);
+                                          end,  },
+                      
+                  Event2:   { nextState:  'State2,
+                              Action:     func()
+                                          begin
+                                            :DoEvent('Event1, nil);
+                                          end,  },  },
+    
+    State1:     { Event2:   { nextState:  'StateEnd,
+                              Action:     func()
+                                          begin
+                                            // There's really no need to
+                                            // include an Action
+                                            // function if it doesn't
+                                            // do anything.  See
+                                            // State 2 / Event 1 below
+                                            // for an example of this.
+                                          end,  },  },
+    
+    State2:     { Event1:   { nextState:  'StateEnd,  },  },
+    
+    StateEnd:   { terminal: true, },  } );
+
+Each slot in this outermost frame is a state, with Genesis as the one required state. Within each of these state frames, you add zero or more event frames and terminal slots. By convention, the Genesis state always has a Create event which is used to set up the FSM for operation. Each event frame contains an optional Action method, nextState, and nextNoIdle slot.
+
+Unlike the NTK layout approach, where execution context variables and methods are defined in the base frame of the layout and automatically connected to the FSM structure, the text file approach requires these slots be defined elsewhere, and connected with the compile time clean up function kUnitFSMBuildTemplateFunc. The FSM context definition is as follows:
+
+DefineGlobalConstant(
+  'kExampleFSMContext,
+  { fMyAnswer:        nil,
+    
+    DebugFSM:         func(reason, state, event, params)
+                      begin
+                        print(  "FSM = "        & :ObjectToString(declareSelf)
+                                & "\tReason = " & :ObjectToString(reason)
+                                & "\tState = "  & :ObjectToString(state)
+                                & "\tEvent = "  & :ObjectToString(event)
+                                & "\tParams = " & :ObjectToString(params) );
+                      end,
+    
+    TraceFSM:         func(when, state, event, params)
+                      begin
+                        print(  "FSM = "        & :ObjectToString(declareSelf)
+                                & "\tWhen = "   & :ObjectToString(when)
+                                & "\tState = "  & :ObjectToString(state)
+                                & "\tEvent = "  & :ObjectToString(event)
+                                & "\tParams = " & :ObjectToString(params) );
+                      end,
+    
+    ExceptionHandler: func(exception)
+                      begin
+                        // Implement your own exception handler here,
+                        // or use the default one provided by unitFSM.
+                        inherited:?ExceptionHandler(exception);   
+                      end,  } );
+
+Now that you have both the structure and context components defined, all that's left to do is link them together and verify their structure with kUnitFSMBuildTemplateFunc:
+
+DefineGlobalConstant(
+  'kExampleFSM,
+  call kUnitFSMBuildTemplateFunc with ( 'ExampleFSM,          // name
+                                        kExampleFSMContext,   // context
+                                        kExampleFSMStructure, // structure
+                                        UNIT_InetProtos,      // unit library
+                                        'protoFSM ) );        // unit proto
+
+
+Instantiating and Disposing
+===========================
+
+How you instantiate your FSM depends on how you created it -- via NTK layout or text file. The only difference is how you obtain a reference to the FSM template. Here are two ways of doing this:
+
+  fsm := GetLayout("ExampleFSM"):InstantiateAndPerform(base, 'Create, nil);
+
+  fsm := kExampleFSM:InstantiateAndPerform(base, 'Create, nil);
+
+Both of these instantiate the FSM, set its _parent slot to base, and immediately execute its Create event (passing it no parameters) before returning.
+
+Keep in mind that NewtonScript's automatic garbage collection system will not dispose of this FSM for you! Like views, you must call a method of the FSM to dispose of its underlying data structures. Unlike a view, however, a FSM can be disposed of either synchronously or asynchronously.
+
+  fsm := fsm:Dispose();
+
+This disposes of the FSM immediately, regardless what state the machine is currently in and/or executing, and sets the fsm reference variable to nil.
+  
+  fsm := fsm:Release();
+
+This disposes of the FSM by allowing it to continue execution to the next terminal state, whereupon it will be disposed automatically. The call returns immediately, and in this example, sets the fsm reference variable to nil. Use this method with great care, as a "stuck" FSM can be purged only by resetting the Newton device! This should not present a problem if your FSM has been properly designed, but it can cause the grip-of-death problem if your application is on a card that the user removed before the FSM reached a terminal state.
+
+
+Inheritance and Self
+====================
+
+When an Action method is executing, the execution context (self) will be a frame whose _proto slot references, either directly or via on or more frames whose _proto slots reference, the event frame in which the Action method was defined. For the purpose of explanation, this will be referred to as simply "the event frame" even though it may actually consist of a series of _proto chained frames.
+
+The event frame's _parent slot will reference a frame whose _proto slot references, either directly or via one or more frames whose _proto slots reference, the state frame in which the Action method was defined. For the purpose of explanation, this will be referred to as simply "the state frame" even though it may actually consist of a series of _proto chained frames.
+
+The state frame's _parent slot will reference a frame whose _proto slot references, either directly or via one or more frames whose _proto slots reference, the FSM context frame in which the Action method was defined or connected via kUnitFSMBuildTemplateFunc. For the purpose of explanation, this will be referred to as simply "the context frame" or "the fsm instance" even though it may actually consist of a series of _proto chained frames.
+
+This architecture is somewhat similar to the way views are declared to their parents. The design allows entire FSMs to "subclass" from other FSMs. It may help to think of a subclassed FSM as a union of all states, events, and context slots in the parent and child FSMs, with the child FSM slots being first in the _proto chain. This allows you to use the syntax inherited:?Action() to access the parent's version of an overridden event Action method if it exists. To access the parent's value of an overridden slot, you use the :InheritedSlot(slotSymbol) method of the FSM engine. Never attempt to access objects in the parent FSM directly via the _proto slot.
+
+The UNIT_InetProtos unit library includes such a subclassable object, protoEndpointFSM, which controls the entire endpoint lifecycle. You modify its behavior by overriding states and events in the structure frame, and/or by supplying your own versions of methods and slots in your FSM context frame. For more information on subclassing FSMs, see the documentation for protoEndpointFSM.
+
+Each time the FSM enters a new state, a new set of heap-resident state frames are created and set up to reference all the events within that state.
+
+As with state frames, each time a new event Action method executes, a new set of event inheritance frames are created just prior to calling the Action method.
+
+For efficiency, the heap-resident State frames containing these events are preserved between execution of all event actions within that state. It is therefore safe to store state-specific data in the state frame while various events within that state execute. This can be useful, for example, in "debouncing" events that don't involve movement to new states.
+
+As soon as the FSM moves to a new state, these frames are discarded and new ones are created. Keep in mind that as soon as the FSM moves to a new state, this state-specific context information will be lost. If this is a concern, use the FSM context frame to hold the information instead.
+
+
+Slots Of Interest
+=================
+
+When a state machine is instantiated, several slots are added to the instance frame:  fsm, currentStateFrame, currentEventFrame, and fsm_private_context.
+
+The fsm slot is used like the base slot is often used in views; it is a reference to the FSM instance frame in which it resides. This is useful when you need to ensure the appropriate receiver of a message send from within an event Action method. Code such as fsm:DoSomething() guarantees that self within DoSomething will be the FSM instance frame. Contrast this with code such as :DoSomething() which sets up self within DoSomething as the event frame in which the Action method resides. In this case, parent inheritance is used to access slots of the state and fsm context frames.
+
+The currentStateFrame and currentEventFrame slots reference the corresponding state and event frames in which the Action method resides during its execution. These slots are only valid when examined from within an executing Action method and are most useful while debugging. A production FSM design would never access such slots directly.
+
+The fsm_private_context slot holds the private data structures of the FSM object. Everything within this frame is subject to change in future implementations. Do not reference this slot or any values contained within it!
+
+
+Public Methods
+==============
+
+The following methods are to be used when interacting with unitFSM. All other fields and methods are considered private and are subject to change in future implementations.
+
+-----------
+
+call kUnitFSMCleanUpFunc with ( thisView, unitLibrary, unitProto )
+
+To be called in your finite state machine implementation's afterScript, this compile-time global function converts the data structures in the NTK layout file into the state-event structures used by the finite state machine.
+
+thisView is an NTK compile-time variable that references the layout just compiled.
+
+The unitLibrary parameter is a reference to the unit library containing the FSM protos, or nil if an FSM interpreter reference is passed in the unitProto parameter.
+
+The unitProto parameter is a reference to the FSM proto within the unit library, or a direct reference to a compatible FSM interpreter.
+
+-----------
+
+call kUnitFSMBuildTemplateFunc with ( name, context, definition, unitLibrary, unitProto )
+
+Returns a finite state machine template constructed from a text file definition or direct frame definition. This is a compile-time global function.
+
+The name parameter is a symbol indicating the name of the FSM (the declareSelf slot of an FSM layout).
+
+The context parameter can be nil, a string containing the full pathname to a text file to Load, or a frame which will become the "base frame" of the FSM.
+
+The definition parameter can be a string containing the full pathname to a text file to Load, or a frame which is the FSM definition directly.
+
+The unitLibrary parameter is a reference to the unit library containing the FSM protos, or nil if an FSM interpreter reference is passed in the unitProto parameter.
+
+The unitProto parameter is a reference to the FSM proto within the unit library, or a direct reference to a compatible FSM interpreter.
+
+-----------
+
+fsmTemplate:Instantiate( )
+
+Instantiates and returns an instance of a finite state machine. The machine is initially in the Genesis state (a terminal state) waiting for events.
+
+-----------
+
+fsmTemplate:InstantiateAndPerform( parent, eventSymbol, eventParametersArray )
+
+Instantiates and returns an instance of a finite state machine. Before returning, the _parent slot of the fsm is set to the parent parameter, and the event Action method identified by the eventSymbol parameter is executed passing it the elements of eventParametersArray as its parameters.
+
+By convention, a Create event within the Genesis state is executed, passing it any parameters necessary to complete the initialization of the FSM.
+
+-----------
+
+fsm:Dispose( )
+
+Returns nil.
+
+Releases all resources in use by the finite state machine. This should be called only when the machine is in a terminal state.
+
+-----------
+
+fsm:Release( )
+
+Returns nil.
+
+Release all resources in use by the finite state machine as soon as the machine reaches a terminal state. Be absolutely certain the FSM will execute to a terminal state, as a "stuck" FSM may require a reset of the Newton device.
+
+-----------
+
+fsm:DoEvent( eventSymbol, eventParametersArray )
+
+Posts an event and an array of event action parameters to the state machine's event queue. The calling context of this method can be any frame which inherits to the fsm instance frame.
+
+NOTE:  The events will be processed when control returns to the main NewtonScript event loop. You may post multiple events; they will be processed in the order in which they were posted.
+
+-----------
+
+fsm:DoUniqueEvent( eventSymbol, eventParametersArray )
+
+Posts an event and an array of event action parameters to the state machine's event queue. All previously-queued events with the same eventSymbol are removed from the queue before the event is inserted. The calling context of this method can be any frame which inherits to the fsm instance frame.
+
+NOTE:  The events will be processed when control returns to the main NewtonScript event loop. You may post multiple events; they will be processed in the order in which they were posted.
+
+-----------
+
+fsm:DoPeriodicEvent( eventSymbol, eventParametersArray, unique, scope, occurrences, delay )
+
+Posts an event and an array of event action parameters to the state machine's event queue. The event is queued for execution at a later time as determined by the delay, occurrences, scope, and unique parameters.
+
+The delay parameter is the number of milliseconds to delay until posting of this event.
+
+The occurrences parameter is the number of times the FSM will post this event.
+
+The scope parameter is a symbol describing the level at which to apply the periodic event. Valid values are 'fsm and 'state. A periodic event posted with scope 'fsm will apply to all states of the FSM. A periodic event posted with scope 'state will automatically be removed from the periodic event queue when the FSM moves to a new state. Events posted from within an event Action method that moves to a new state upon completion of the Action method are posted from that new state, not the state in which the event Action method is currently executing. This allows your FSM to enter "watchdog timer" states. In all cases, the periodic event is removed when the FSM is disposed or the number of occurrences has been reached.
+
+The unique parameter is a symbol specifying how to queue the periodic event. Valid values are 'unique and 'standard. A 'unique periodic event will replace any previously queued events (periodic or not) with the same eventSymbol. A 'standard event will simply queue another event with the same event symbol. See DoUniqueEvent for more information.
+
+The calling context of this method can be any frame which inherits to the fsm instance frame.
+
+-----------
+
+fsm:KillPeriodicEvent( eventSymbol )
+
+Removes all periodic events from the periodic event queue that have the event symbol eventSymbol. The calling context of this method can be any frame which inherits to the fsm instance frame.
+
+-----------
+
+fsm:ExceptionHandler( exception )
+
+The default exception handler for the state machine. Override this method to perform your own exception management for exceptions not caught by try-onexception handlers in the event Action methods.
+
+-----------
+
+fsm:DebugFSM( reasonSymbol, stateSymbol, eventSymbol, parametersArray )
+
+If defined, this method is called by the FSM engine when there is an inconsistency in the state machine. The reasonSymbol parameter will contain a symbol which describes what the problem is ('UnknownEvent, 'UnknownState, 'NilState). The stateSymbol and eventSymbol parameters correspond to the state and event the machine is currently in. The parametersArray contains the parameters of the event Action method, or nil.
+
+-----------
+
+fsm:TraceFSM( reasonSymbol, stateSymbol, eventSymbol, parametersArray )
+
+If defined, this method is called by the FSM engine as the state machine executes. The reasonSymbol parameter will contain a symbol which describes what the trace action is ('PreAction, 'PostAction, 'NextState). The stateSymbol and eventSymbol parameters correspond to the state and event the state machine is currently in. The parametersArray contains the parameters of the event Action method, or nil.
+
+-----------
+
+fsm:IsBusy( )
+
+Returns true if the state machine is busy executing events (for example, the event queue is not empty). Returns nil otherwise.
+
+-----------
+
+fsm:GetSpeed( )
+
+Returns an integer representing the speed in milliseconds at which the state machine will process events.
+
+-----------
+
+fsm:SetSpeed( integer )
+
+Sets the speed at which the state machine will process events, in milliseconds. Useful for debugging and "load balancing" multiple FSMs. Default value is 1 (process events every millisecond).
+
+-----------
+
+fsm:GoToState( stateSymbol )
+
+Forces the finite state machine to go to the stateSymbol state, and resets the event queues. This method is intended for debugging purposes only.
+
+-----------
+
+fsm:ProtoClone( readOnlyFrame )
+
+Returns a modifiable frame given a read-only (or partially read-only) frame. This method is similar to DeepClone in that it iterates over each nested subframe, but instead of cloning all the slots in each nested subframe, ProtoClone creates new frames with _proto slots pointing to the subframes.
+
+NOTE:  This method does NOT work with recursive/self-referential frames!
+
+-----------
+
+fsm:ObjectToString( object )
+
+Returns a string representation of object similar to SPrintObject. Unlike SPrintObject, which only supports conversion of numbers, strings, characters, and symbols, all NewtonScript data types are supported, as are recursive/self-referential frames and arrays, controlled traversal of _proto and _parent slots, and formatting of real numbers.
+
+This method respects the printDepth and printLength global variables in the same way the global function Print does. In addition, the printProto global (true or nil) controls whether or not to follow _proto slots. Likewise, the printParent global (true or nil) controls whether or not to follow _parent slots. The printReal global contains a FormattedNumberStr real number format string (for example "%.2f").
+
+Unlike the Print function, ObjectToString formats all numbers in decimal, with a plus "+" or minus "-" sign preceding the number as appropriate. Frames and arrays are numbered as they are encountered so that if back-pointers exist at some other level in the frame, the correct reference can easily be seen.
+
+Invalid references to objects (for instance, bad package references) and magic pointers are also supported.
+
+NOTE:  Do not rely on the format of the resulting string in shipping code, as it is subject to change in future implementations.
+
+
+Legal Goo
+=========
+
+No part of this document or the software described in it may be altered in any way and subsequently distributed as original material without prior written permission of Apple Computer, Inc. No licenses, express or implied, are granted with respect to any of the technology described therein. This document and the accompanying software are intended to assist application developers to develop applications only for licensed Newton platforms. Apple Computer, Inc. makes no warranty or representation either express or implied of the aforementioned technology with respect to the quality, accuracy, merchantability, or fitness for a particular purpose. As a result, this material is distributed "as is" and you, the reader, are assuming the entire risk as to its quality and accuracy.

@@ -1,0 +1,39 @@
+// Text strings (slot values, mostly NewtonScript source) extracted from the NTK layout file THMBRSLT.LYT
+// (NSOF binary; UTF-16BE string runs dumped in file order, slot names omitted). Not a complete project dump.
+
+// ---- string @199 ----
+ThumbResults.t
+
+// ---- string @651 ----
+simpleFont9
+
+// ---- string @819 ----
+func()
+begin
+    local notes := GetRoot().paperroll;
+    
+    if notes
+    and call kViewIsOpenFunc with (notes) then
+        notes:MakeTextNote(vText.text, true);
+    else
+        GetRoot():Notify(kNotifyAlert, kAppName, "Sorry, the notes application is not active.");
+end
+
+// ---- string @1327 ----
+"Copy To Notepad"
+
+// ---- string @1536 ----
+func(message)
+begin
+    SetValue(vText, 'text, message);
+end
+
+// ---- string @1666 ----
+func()
+begin
+    RemoveSlot(self, 'viewBounds);
+    :SyncView();
+end
+
+// ---- string @1822 ----
+vFingerResults

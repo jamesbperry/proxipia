@@ -1,0 +1,123 @@
+// Text strings (slot values, mostly NewtonScript source) extracted from the NTK layout file MAIN.LYT
+// (NSOF binary; UTF-16BE string runs dumped in file order, slot names omitted). Not a complete project dump.
+
+// ---- string @199 ----
+Main.t
+
+// ---- string @609 ----
+"Thumb (Finger) FSM Example"
+
+// ---- string @734 ----
+ROM_fontSystem10Bold
+
+// ---- string @873 ----
+"Host name:"
+
+// ---- string @1014 ----
+if kDebugOn then "newton.apple.com" else "";
+
+
+// ---- string @1128 ----
+vRemoteText
+
+// ---- string @1200 ----
+"Search for:"
+
+// ---- string @1322 ----
+if kDebugOn then "jim" else "";
+
+
+// ---- string @1396 ----
+vRequestText
+
+// ---- string @1499 ----
+func()
+begin
+    if FSM then
+        FSM:DoEvent('Cancel, nil);
+end
+
+// ---- string @1631 ----
+"Cancel"
+
+// ---- string @1687 ----
+Cancel
+
+// ---- string @1749 ----
+func()
+begin
+    if FSM then
+        FSM:DoEvent('Finger, [vRemoteText.text, vRequestText.text]);
+end
+
+// ---- string @1949 ----
+"Finger"
+
+// ---- string @1990 ----
+Finger
+
+// ---- string @2223 ----
+"FSM =
+When =
+State =
+Event =
+Params ="
+
+// ---- string @2342 ----
+simpleFont9
+
+// ---- string @2374 ----
+vTraceBox
+
+// ---- string @2438 ----
+// must return the value of inherited:?viewQuitScript();
+func()
+begin
+    if FSM then
+        begin
+            FSM:DoEvent('Cancel, nil);
+            FSM:WaitForTerminal(    // this function returns NIL if FSM terminal state reached normally, TRUE if user aborted
+                                                {   statusText:                     "Please wait...",                                           // message at top of status dialog
+                                                    titleText:                          "The Thumb state machine is closing down.", // message at bottom of status dialog
+                                                    delayUntilStatusVisible:    2000,                       // show status slip 2 seconds after entering WaitForTerminal
+                                                    delayUntilAbortVisible:     8000,                       // show abort button 8 seconds after status dialog opens
+                                                    abortButtonText:                "Go Away!", }   );      // text inside abort button
+            FSM := FSM:Dispose();
+        end;
+    inherited:?viewQuitScript();        // this method is defined internally
+end
+
+// ---- string @4188 ----
+func()
+begin
+    RemoveSlot(self, 'viewBounds);
+    :SyncView();
+end
+
+// ---- string @4342 ----
+// this method is called when the Stop button in the status slip is tapped
+func(reason)
+begin
+    if FSM then
+        FSM:DoEvent('Cancel, nil);
+end
+
+// ---- string @4650 ----
+func()
+begin
+    inherited:?viewSetupDoneScript();       // this method is defined internally
+    
+    if GlobalFnExists('InetGrabLinkVerbose)                             // If NIE 2.0 or later is installed
+    and GlobalFnExists('MissingImports)                                 // and Newton OS 2.1 or later is running
+    and not MissingImports(ObjectPkgRef(kAppSymbol)) then   // and all our unit imports are available
+        FSM := GetLayout("ThumbFSM"):InstantiateAndPerform(self, 'Create, nil);
+    else
+        begin
+            AddDeferredSend(self, 'Close, nil);
+            GetRoot():Notify(kNotifyAlert, kAppSymbol, "This application requires Newton OS 2.1 (or later) and NIE 2.0 (or later).");
+        end;
+end
+
+// ---- string @5910 ----
+DeclareGlobalFn('MissingImports, 1);
+

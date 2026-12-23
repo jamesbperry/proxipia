@@ -1,0 +1,117 @@
+// Text strings (slot values, mostly NewtonScript source) extracted from the NTK layout file THMBNDPN.LYT
+// (NSOF binary; UTF-16BE string runs dumped in file order, slot names omitted). Not a complete project dump.
+
+// ---- string @195 ----
+ThumbEndpointFSM
+
+// ---- string @551 ----
+unitFSM
+
+// ---- string @639 ----
+unitState
+
+// ---- string @737 ----
+unitEvent
+
+// ---- string @781 ----
+'Connect
+
+// ---- string @827 ----
+func(clientFrame, clientSymbol, linkID, remoteIPAddress, remotePortNumber)
+begin
+    fsm.fLinkID := linkID;
+    fsm.fRemoteIPAddress := remoteIPAddress;
+    fsm.fRemotePortNumber := remotePortNumber;
+    
+    inherited:?Action(clientFrame, clientSymbol);
+end
+
+// ---- string @1342 ----
+• Connect
+
+// ---- string @1378 ----
+'ReadyToConnect
+
+// ---- string @1428 ----
+• Ready To Connect
+
+// ---- string @1482 ----
+'ThumbEndpointFSM
+
+// ---- string @1546 ----
+func(ep)
+begin
+    [
+        {   label:      "ilpt",                 // set the local port
+            type:       'option,
+            opCode:     opSetRequired,
+            result:     nil,
+            form:       'template,
+            data:       {
+                arglist:        [
+                        0,                              // local port number
+                        true,   ],                      // use default port
+                typelist:   [   'struct,
+                        'short,
+                        'boolean,   ],  },  },
+    ];
+end
+
+// ---- string @2224 ----
+func(ep)
+begin
+    [
+        {   label:      "itrs",                     // set the TCP remote socket
+            type:       'option,
+            opCode:     opSetRequired,
+            result:     nil,
+            form:       'template,
+            data:       {
+                arglist:        [
+                    fRemoteIPAddress,           // remote host address
+                    fRemotePortNumber,  ],      // remote port number   
+                typelist:   [   'struct,
+                    ['array, 'byte, 4],
+                    'short, ],  },  },
+    ];
+end
+
+// ---- string @2978 ----
+func(ep)
+begin
+    [
+        {   label:      "inet",
+            type:       'service,
+            opCode:     opSetRequired,
+            result:     nil,    },
+        
+        {   label:      "ilid",             // set the link id
+            type:       'option,
+            opCode:     opSetRequired,
+            result:     nil,
+            form:       'template,
+            data:       {
+                arglist:    [
+                    fLinkID,    ],
+                typelist:   [   'struct,
+                    'ulong, ],  },  },
+        
+        {   label:      "itsv",             // set the transport protocol (TCP or UDP)
+            type:       'option,
+            opCode:     opSetRequired,
+            result:     nil,
+            form:       'template,
+            data:       {
+                arglist:    [
+                    1,  ],
+                typelist:   [   'struct,
+                    'ulong, ],  },  },
+    ];
+end
+
+// ---- string @4240 ----
+call kUnitFSMCleanUpFunc with (thisView, UNIT_InetProtos, 'protoEndpointFSM);
+
+
+// ---- string @4416 ----
+Thumb Endpoint FSM

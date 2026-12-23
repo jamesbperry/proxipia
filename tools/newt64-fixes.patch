@@ -1,0 +1,38 @@
+diff --git a/src/newt_core/NewtBC.c b/src/newt_core/NewtBC.c
+index 7d7d08e..ad1531e 100755
+--- a/src/newt_core/NewtBC.c
++++ b/src/newt_core/NewtBC.c
+@@ -221,8 +221,9 @@ void NBCGenCodeEnv(nbc_env_t * env, uint8_t a, int16_t b)
+     
+     bc = ENV_BC(env);
+     
++    // pop-handlers is 007 000 007 on Newton OS; any other operand is an unknown bytecode there (-48805)
+     if (a == kNBCFieldMask)
+-        b = 1;
++        b = 7;
+     
+     if (a != kNBCFieldMask &&
+         ((a & kNBCFieldMask) == a ||
+@@ -1301,10 +1302,21 @@ void NBCGenIfThenElse(nps_syntax_node_t * stree, nps_node_t cond,
+     // THEN 文
+     NBCGenBC_stmt(stree, ifthen, ret);
+     
+-    if (ifelse == kNewtRefUnbind)
++    if (ifelse == kNewtRefUnbind && ! ret)
+     {
+         NBCBackPatch(cond_cx, CX);				// 条件文をバックパッチ
+     }
++    else if (ifelse == kNewtRefUnbind)
++    {
++        // An if without an else whose value is used is NIL when the condition is false.
++        // Leaving nothing on the stack there underflows it on Newton OS (bus error).
++        uint32_t	then_done;
++
++        then_done = NBCGenBranch(kNBCBranch);
++        NBCBackPatch(cond_cx, CX);
++        NBCGenPUSH(kNewtRefNIL);
++        NBCBackPatch(then_done, CX);
++    }
+     else
+     {
+         uint32_t	then_done;

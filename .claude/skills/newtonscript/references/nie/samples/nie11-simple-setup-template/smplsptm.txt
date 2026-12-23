@@ -1,0 +1,115 @@
+// Copyright (c) 1996 Apple Computer, Inc.  All rights reserved.
+//
+// This file defines an autopackage that can add link templates to the newton 
+// Internet setup application. A template can define any standard slot in a 
+// link setups soup entry.  
+//
+// The order in which templates are defined does not matter because the setups
+// will be displayed alphabetically by setupName.  Each template must have a unique
+// symbol to define it.
+//
+// Slots not defined in a template will not be modified when the template is selected.
+//
+// The available slot names and default values are as follows:
+/*
+{   setupName:                  "Untitled Setup", 
+    physicalLayer:              'modem,
+    linkLayer:                      'PPP,      
+    localAddress:               [0, 0, 0, 0],
+    localAddressFixed:      nil,
+    gatewayAddress:         [0, 0, 0, 0],
+    gatewayAddressFixed:    nil, 
+    phoneNumber:                "", 
+    userName:                   "", 
+    passWord:                       "", 
+    dnsServerAddress:       [0, 0, 0, 0], 
+    defaultDomain:              ".", 
+    loginInfo:                  {   interpreterSymbol:  'Default,
+                                        loginScriptTimeout: 60,  
+                                        loginInstructions:      [ ],    },  },
+*/
+
+
+// For information on link setup frames see the NIE API documentation.
+DefConst(   'kLinkSetupTemplates,
+                {   Sprynet:
+                        {   setupName:              "Sprynet",
+                            phoneNumber:            "(408) 980-1044",
+                            localAddress:           [0, 0, 0, 0],
+                            gatewayAddress:     [0, 0, 0, 0],
+                            dnsServerAddress:   [149, 174, 211, 5],
+                            userName:               "<EnterNameHere>",
+                            passWord:                   "bogusPassword",
+                            defaultDomain:          ".",
+                            loginInfo:
+                                {   interpreterSymbol:  'default,
+                                    loginScriptTimeout: 60,
+                                    loginInstructions:      [
+                                        {   type:   'sendCR ,                                                   },
+                                        {   type:   'sendCR,                                                    },
+                                        {   type:   'sendCR ,                                                   },
+                                        {   type:   'waitFor,       data:       "ame:"                      },
+                                        {   type:   'send,          data:       "CIS"                       },
+                                        {   type:   'sendCR ,                                                   },
+                                        {   type:   'waitFor,       data:       "ID"                            },
+                                        {   type:   'userName,                                              },
+                                        {   type:   'send,          data:       "/GO:PPPCONCEC" },
+                                        {   type:   'sendCR ,                                                   },
+                                        {   type:   'waitFor,       data:       "word:"                 },
+                                        {   type:   'password   ,                                               },
+                                        {   type:   'sendCR ,                                                   },
+                                    ],  },  },
+                    IterservSprintlink:
+                        {   setupName:              "Iterserv/Sprintlink",
+                            phoneNumber:            "(800) 240-6689",
+                            localAddress:           [0, 0, 0, 0],
+                            gatewayAddress:     [0, 0, 0, 0],
+                            dnsServerAddress:   [158, 252, 0, 12],
+                            userName:               "<EnterNameHere>",
+                            passWord:                   "bogusPassword",
+                            defaultDomain:          ".",
+                            loginInfo:
+                                {   interpreterSymbol:  'default,
+                                    loginScriptTimeout: 60,
+                                    loginInstructions:      [
+                                        {   type:   'sendCR,                                                    },
+                                        {   type:   'waitFor,       data:       "name:"                 },
+                                        {   type:   'userName,                                              },
+                                        {   type:   'sendCR,                                                    },
+                                        {   type:   'waitFor,       data:       "word:"                 },
+                                        {   type:   'password,                                              },
+                                        {   type:   'sendCR ,                                                   },
+                                        {   type:   'waitFor,       data:       "LINK:"                     },
+                                    ],  },  },  }   );
+
+
+DefConst(   'kRegLinkTemplate,
+                func(symbol, template)
+                begin
+                    if not GlobalVarExists('linkTemplateRegistry) then 
+                        DefGlobalVar('linkTemplateRegistry, EnsureInternal({}));
+                    linkTemplateRegistry.(EnsureInternal(symbol)) := template;
+                end );
+
+DefConst(   'kUnRegLinkTemplate,
+                func(symbol)
+                begin
+                    if GlobalVarExists('linkTemplateRegistry) then
+                        RemoveSlot(linkTemplateRegistry, symbol);
+                end );
+
+InstallScript :=        func(partFrame, removeFrame)
+                            begin
+                                removeFrame.(EnsureInternal('symbols)) := EnsureInternal([]);
+                                foreach sym, template in kLinkSetupTemplates do
+                                    begin
+                                        call kRegLinkTemplate with (sym, template);
+                                        AddArraySlot(removeFrame.symbols, EnsureInternal(sym));
+                                    end;
+                            end;
+
+RemoveScript := func(removeFrame)
+                            begin
+                                foreach sym in removeFrame.symbols do
+                                    call kUnRegLinkTemplate with (sym);
+                            end;

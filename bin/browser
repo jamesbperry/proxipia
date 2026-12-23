@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Start the browser that the proxy reads signed-in sites through (bin/proxy --signed-in ...).
+# It is Microsoft Edge or Google Chrome with a profile of its own, so it holds only the
+# sign-ins you make in this window, never those of your everyday browser. The proxy
+# attaches to it on a port that only this Mac can reach.
+# Usage: bin/browser [edge|chrome] [--hidden] [address to open]
+#        bin/browser hide | show     hide or show the one that is running
+#
+# --hidden starts it with no window on screen. Use "show" to sign in to a site or answer
+# a check, and "hide" afterwards. The proxy shows it by itself when a site sends a check.
+set -euo pipefail
+port="${PROXIPIA_BROWSER_PORT:-9222}"
+
+running() { lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -1 || true; }
+visible() {  # visible PID hide|unhide
+    osascript -l JavaScript -e "ObjC.import('AppKit'); var a = \$.NSRunningApplication.runningApplicationWithProcessIdentifier($1); a.$2; if ('$2' == 'unhide') a.activateWithOptions(2);" >/dev/null 2>&1 || true
+}
+
+which="${1:-edge}"
+case "$which" in
+    hide|show)
+        pid="$(running)"
+        [ -n "$pid" ] || { echo "The browser is not running. Start it with $0" >&2; exit 1; }
+        visible "$pid" "$([ "$which" = hide ] && echo hide || echo unhide)"
+        exit 0 ;;
+    edge)   name="Microsoft Edge" ;;
+    chrome) name="Google Chrome" ;;
+    *) echo "usage: $0 [edge|chrome] [--hidden] [address]  |  $0 hide|show" >&2; exit 2 ;;
+esac
+shift || true
+hidden=""
+if [ "${1:-}" = "--hidden" ]; then hidden=1; shift; fi
+[ -d "/Applications/$name.app" ] || { echo "Not installed: $name" >&2; exit 1; }
+[ -z "$(running)" ] || { echo "Already running. Use: $0 hide | show" >&2; exit 1; }
+profile="${PROXIPIA_PROFILE:-$HOME/.proxipia/$which-profile}"
+mkdir -p "$profile"
+# Two tabs: the proxy reads pages in one and draws pictures in the other.
+# -n: a browser of its own beside your everyday one. -g -j: in the background, hidden.
+open -n ${hidden:+-g -j} -a "$name" --args --user-data-dir="$profile" --remote-debugging-port="$port" \
+    --remote-debugging-address=127.0.0.1 --no-first-run --no-default-browser-check "${1:-about:blank}" about:blank
+# The browser shows itself as it starts, whatever it was told: hide it once it is up.
+if [ -n "$hidden" ]; then
+    for _ in $(seq 1 40); do
+        pid="$(running)"
+        # It shows its window a moment after the port opens, so hide it a few times over.
+        if [ -n "$pid" ]; then for _ in 1 2 3 4; do sleep 1; visible "$pid" hide; done; break; fi
+        sleep 0.25
+    done
+fi

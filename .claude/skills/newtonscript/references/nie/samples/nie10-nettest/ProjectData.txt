@@ -1,0 +1,49 @@
+// Copyright (c) 1994-1995 Apple Computer, Inc.  All rights reserved.
+
+constant kTestAppName   := "Net Test";
+
+//constant kMaxAppWidth := 240;     // original MP width
+//constant kMaxAppHeight    := 336;     // original MP height
+
+// Event codes used by system
+constant kEventToolSpecific := 1;
+constant kEventDisconnect   := 2;
+constant kEventRelease      := 3;
+
+// Application state
+constant kStateIdle         := 0;
+constant kStateConnected    := 1;
+
+// I/O types
+constant kIOTypeTCPIndex        := 0;                   // i.e. streamed data
+constant kIOTypeUDPIndex        := 1;                   // i.e. framed data
+DefConst('kDefaultIOTypeChoices, ["TCP","UDP"]);
+
+// Defaults for inet endpoint
+constant kDefaultIOTypeIndex    := kIOTypeTCPIndex;
+constant kDefaultLinkId := 1;
+constant kDefaultPortNumber := 7;
+constant kDefaultRemoteHostAddr := "apple.com"; // remote host addr 
+constant kDefaultRemotePortNumber := 7;             // remote port number
+
+SetLocalizationFrame({
+    english: '{},
+});
+
+
+constant kMaxReceiveBufferSize := 8000;  // set arbitrary max buf size...
+
+OpenResFile(LocObj("TextStationery.rsrc", 'mailprotos.resourceFile) );
+DefConst( 'kTextDefs, GetNamedResource( "pkg ", "TextStationery", 'binary ));
+CloseResFile();
+
+InstallScript := func(partFrame)
+begin
+    partFrame.theForm:InstallScript(partFrame);
+end;
+
+RemoveScript := func(removeFrame)
+begin
+end;
+
+

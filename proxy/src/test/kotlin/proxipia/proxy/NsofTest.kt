@@ -1,0 +1,218 @@
+package proxipia.proxy
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class NsofTest {
+    private fun hex(v: Any?) = Nsof.encode(v).joinToString("") { "%02X".format(it) }
+
+    @Test fun immediates() {
+        assertEquals("020008", hex(2))
+        assertEquals("0200FF000003FC", hex(255))
+        assertEquals("0200FFFFFFFFFC", hex(-1))
+        assertEquals("02001A", hex(true))
+        assertEquals("020A", hex(null))
+        assertEquals("020A", hex(false))
+    }
+
+    @Test fun stringsAreBigEndianWithATerminator() = assertEquals("020806004100E90000", hex("A\u00E9"))
+
+    // The start of the worked example in Newton Formats, chapter 4.
+    @Test fun frameMatchesAppleExample() = assertEquals(
+        "0206" + "02" + "07046E616D65" + "070463617473" +
+            "081A00570061006C00740065007200200053006D0069007400680000" + "0008",
+        hex(linkedMapOf("name" to "Walter Smith", "cats" to 2)),
+    )
+
+    @Test fun repeatedSymbolsBecomeReferences() = assertEquals(
+        "0205" + "02" + "0601" + "070161" + "0004" + "0601" + "0902" + "0008",
+        hex(listOf(linkedMapOf("a" to 1), linkedMapOf("A" to 2))),
+    )
+
+    @Test fun referencesCountStringsAndArrays() = assertEquals(
+        "0205" + "03" + "0802" + "0000" + "070178" + "0902",
+        hex(listOf("", NsofSymbol("x"), NsofSymbol("x"))),
+    )
+
+    @Test fun binaryCarriesItsClass() =
+        assertEquals("0203" + "02" + "070462697473" + "0102", hex(NsofBinary("bits", byteArrayOf(1, 2))))
+
+    @Test fun integersOutsideNewtonRangeAreRefused() {
+        assertFailsWith<IllegalArgumentException> { Nsof.encode(Nsof.MAX_INT + 1) }
+    }
+}
+
+class CheckPageTest {
+    @Test
+    fun aRefusalFromACheckServiceIsACheck() {
+        assertEquals(true, Renderer.isCheck(403, "<script src=\"https://ct.captcha-delivery.com/c.js\"></script>"))
+        assertEquals(true, Renderer.isCheck(503, "<iframe src=\"https://challenges.cloudflare.com/x\">"))
+    }
+
+    @Test
+    fun anOrdinaryPageIsNotACheck() {
+        assertEquals(false, Renderer.isCheck(200, "<script src=\"https://www.google.com/recaptcha/api.js\"></script>"))
+        assertEquals(false, Renderer.isCheck(403, "<h1>Forbidden</h1>"))
+    }
+}
+
+class ClientsTest {
+    @Test
+    fun onlyListedClientsAndThisMacMayConnect() {
+        val open = Config()
+        assertEquals(true, open.allows("192.168.8.50"))
+        val closed = Config(clients = listOf("192.168.8.50"))
+        assertEquals(true, closed.allows("192.168.8.50"))
+        assertEquals(true, closed.allows("127.0.0.1"))
+        assertEquals(false, closed.allows("192.168.8.77"))
+        assertEquals(false, closed.allows(null))
+    }
+}
+
+class SharedKeyTest {
+    private val key = SharedKey("K7MQ X3HF-2abc")
+
+    // The same values as in newton/tests/logic.newt: the two sides must agree.
+    @Test
+    fun tagsMatchTheNewtonSide() {
+        assertEquals("D792AF33CC5209266FFAB9B8843AB1DAD80E65FE", key.tag("proxy", "0011223344556677", "8899aabbccddeeff"))
+        assertEquals(
+            "4D981BD090F1C0229A71618D2D684DCCE1B94AF2",
+            key.tag("newton", "0011223344556677", "8899aabbccddeeff", "go 1 https://example.com/"),
+        )
+    }
+
+    @Test
+    fun aRequestWithTheRightTagIsCarriedOutOnce() {
+        val handshake = Handshake(key)
+        val answer = handshake.hello("0011223344556677")
+        val mine = answer.take(16)
+        assertEquals(56, answer.length)
+        assertEquals(key.tag("proxy", "0011223344556677", mine), answer.drop(16))
+        val line = "auth " + key.tag("newton", "0011223344556677", mine, "go 1 caf\u00e9") + " go 1 caf\u00e9"
+        assertEquals("go 1 caf\u00e9", NewtonServer.request(line, handshake, keyed = true))
+        // The same line again: its random values are used up.
+        assertNull(NewtonServer.request(line, handshake, keyed = true))
+    }
+
+    @Test
+    fun withAKeyEverythingElseIsRefused() {
+        val handshake = Handshake(key)
+        assertNull(NewtonServer.request("go 1 https://example.com/", handshake, keyed = true))
+        assertNull(NewtonServer.request("auth " + "0".repeat(40) + " go 1 x", handshake, keyed = true))
+        handshake.hello("0011223344556677")
+        assertNull(NewtonServer.request("auth " + "0".repeat(40) + " go 1 x", handshake, keyed = true))
+        val other = SharedKey("another-key-entirely")
+        val answer = handshake.hello("0011223344556677")
+        val wrong = "auth " + other.tag("newton", "0011223344556677", answer.take(16), "go 1 x") + " go 1 x"
+        assertNull(NewtonServer.request(wrong, handshake, keyed = true))
+    }
+
+    @Test
+    fun withoutAKeyRequestsGoThroughAndHelloGetsNoTag() {
+        val handshake = Handshake(null)
+        assertEquals("go 1 x", NewtonServer.request("go 1 x", handshake, keyed = false))
+        assertEquals("0".repeat(40), handshake.hello("0011223344556677").drop(16))
+        assertEquals("go 1 x", NewtonServer.request("auth ABC go 1 x", handshake, keyed = false))
+    }
+
+    @Test
+    fun newKeysAreLongEnoughAndDiffer() {
+        val a = SharedKey.generate()
+        assertEquals(24, a.length)
+        assertEquals(false, a == SharedKey.generate())
+        SharedKey(a)
+    }
+}
+
+class PictureGammaTest {
+    @Test
+    fun theAppsTenthsBecomeAGammaFromOneToTwo() {
+        assertEquals(1.0, NewtonServer.gamma(10))
+        assertEquals(1.7, NewtonServer.gamma(17))
+        assertEquals(2.0, NewtonServer.gamma(35))
+        assertEquals(1.0, NewtonServer.gamma(3))
+        assertEquals(1.5, NewtonServer.gamma(null))
+    }
+}
+
+class SiteScriptsTest {
+    private val script = """
+        // A front page.
+        // @match ^https://www\.example\.com/(\?.*)?$
+        // @match ^https://www\.example\.com/section/
+        (h) => null
+    """.trimIndent()
+
+    @Test
+    fun aScriptIsChosenByItsMatchLines() {
+        assertTrue(SiteScripts.matches(script, "https://www.example.com/"))
+        assertTrue(SiteScripts.matches(script, "https://www.example.com/section/world"))
+        assertFalse(SiteScripts.matches(script, "https://www.example.com/2026/story.html"))
+        assertFalse(SiteScripts.matches("(h) => null", "https://www.example.com/"))
+        assertFalse(SiteScripts.matches("// @match ^https://(broken", "https://broken/"))
+    }
+
+    @Test
+    fun theScriptsInTheProjectTakeThePagesTheyAreFor() {
+        // Each script says in its own header which addresses it takes and which it leaves.
+        val sites = SiteScripts(java.io.File("../sites"))
+        val scripts = sites.all()
+        assertEquals(true, scripts.size >= 4)
+        for (script in scripts) {
+            val takes = SiteScripts.named(script.source, "sample") + SiteScripts.named(script.source, "takes")
+            assertEquals(true, takes.isNotEmpty(), "${script.name} names no page it takes")
+            for (url in takes) assertEquals(script.name, sites.forUrl(url)?.name, url)
+            for (url in SiteScripts.named(script.source, "leaves")) assertEquals(null, sites.forUrl(url)?.name, url)
+        }
+        assertEquals(null, sites.forUrl("https://en.wikipedia.org/wiki/Apple_Newton")?.name)
+    }
+
+    @Test
+    fun aScriptCanSetBlocksInSerifCentreThemAndLeaveHeadlineLinksPlain() {
+        val html = "<div data-serif=\"1\"><img data-center=\"1\" data-block=\"1\" src=\"https://a.com/logo.png\" data-w=\"60\" data-h=\"10\">" +
+            "<p data-center=\"1\">Monday</p><h2 data-plain-links=\"1\"><a href=\"https://a.com/1\">Head</a></h2><p>Body <a href=\"https://a.com/2\">link</a></p></div><p>After</p>"
+        val blocks = NewtonPage.from("t", "https://a.com/", html).blocks
+        assertEquals(listOf(NewtonPage.IMAGE, NewtonPage.PARA, NewtonPage.H2, NewtonPage.PARA, NewtonPage.PARA), blocks.map { it.kind })
+        assertEquals(listOf(true, true, true, true, false), blocks.map { it.serif })
+        assertEquals(listOf(true, true, false, false, false), blocks.map { it.center })
+        // A small picture from a script is still a picture, not its alt text.
+        assertEquals(60, blocks[0].width)
+        // The headline can be tapped but is not underlined; the link in the text is.
+        assertEquals(1, blocks[2].links.size)
+        assertEquals(0, blocks[2].runs.sumOf { it[1] and NewtonPage.LINK })
+        assertTrue(blocks[3].runs.any { it[1] and NewtonPage.LINK != 0 })
+        assertEquals(1, blocks[0].toFrame()["f"])
+        assertEquals(null, blocks[4].toFrame()["f"])
+    }
+
+    @Test
+    fun picturesMadeInThePageAreGivenAnAddress() {
+        val html = InlinePictures.takeOut("<img src=\"data:image/svg+xml;charset=utf-8,%3Csvg%3E\" data-w=\"10\">")
+        val src = Regex("src=\"([^\"]+)\"").find(html)!!.groupValues[1]
+        assertTrue(src.startsWith(InlinePictures.PREFIX))
+        assertEquals("data:image/svg+xml;charset=utf-8,%3Csvg%3E", InlinePictures.dataFor(src))
+        assertNotNull(ProxyPath.fromTargetUrl(src))
+    }
+
+    @Test
+    fun aPageForTheNewtonIsOutlinedCheckedAndComparedWithWhatAReaderSees() {
+        val html = "<h1>Head</h1><p>A first paragraph of some length, with <a href=\"https://a.com/1\">a link</a>.</p><hr><hr>" +
+            "<img data-block=\"1\" src=\"https://a.com/p.jpg\" data-w=\"40\" data-h=\"40\"><p>A first paragraph of some length, with a link.</p>"
+        val blocks = NewtonPage.from("t", "https://a.com/", html).blocks
+        val outline = SiteCheck.outline(blocks).lines()
+        assertEquals(true, outline[0].contains("H1") && outline[0].endsWith("Head"))
+        assertEquals(true, outline[1].contains(" 1 ") && outline[1].contains("A first paragraph"))
+        val warnings = SiteCheck.warnings(blocks).joinToString("\n")
+        for (part in listOf("two rules together", "appear more than once", "a picture 40 wide"))
+            assertEquals(true, warnings.contains(part), "$part in:\n$warnings")
+        val missing = SiteCheck.missing("Head\nA first paragraph of some length, with a link.\nSomething the page says that we do not have at all.\nshort", html)
+        assertEquals(listOf("Something the page says that we do not have at all."), missing.lost)
+        assertEquals(2, missing.lines)
+    }
+}

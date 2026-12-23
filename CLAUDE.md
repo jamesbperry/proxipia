@@ -1,0 +1,116 @@
+# Proxipia
+
+A rendering proxy (Kotlin, `proxy/`), a Mac test window (`simulator/`), and a native Newton
+browser app (`newton/`). See `README.md` for what each does and how to run it.
+
+- Don't push unless told to. Commit only when asked.
+- Proxy: `./gradlew build` builds and runs the tests.
+
+## Site scripts
+
+`sites/*.js` lay particular sites out by hand for the Newton (`SiteScripts.kt`,
+`SITE_HELPERS` in `Renderer.kt`). To make a site read better, or fix one that has gone
+plain, use the `site-script` skill: it decides first between nothing, a clean-up rule and a
+script. Tools: `bin/site-snap` (one page load: outline, warnings, missing text, pictures;
+`quick`, `script=FILE` for a draft outside `sites/`, `rule=` to try a rule), `bin/site-probe`,
+`bin/site-missing`, `bin/site-check` (every script's `@sample` pages). `SiteCheck.kt` makes
+the outline, warnings and missing list. Scripts are read afresh per page (a change to the
+helpers needs a rebuild and restart, then `bin/site-check`). A script's `@sample`, `@takes`
+and `@leaves` lines are checked by `theScriptsInTheProjectTakeThePagesTheyAreFor`
+(`NsofTest.kt`). A block's `f` slot (serif) and `a` slot (centred) in the wire format come
+from site scripts.
+
+## Newton app in NewtonScript
+
+Targets Newton OS 2.1 on a MessagePad 2100 with Newton Internet Enabler. For any NewtonScript
+work, use the `newtonscript` skill (`.claude/skills/newtonscript/`): a language cheat sheet and
+Apple's manuals split by chapter, including the Internet Enabler guides in `references/nie/`.
+
+### Layout
+
+- `newton/src/logic.ns`: everything with no views and no Newton OS calls, as one frame
+  (`ProxLogic`). Uses only what both newt64 and a Newton have: no `NumberStr`, `Min`,
+  `StringToNumber`, and `StrLen` in place of `Length` for strings.
+- `newton/src/app.ns`: views and networking, in Einstein Toolkit format.
+- `newton/src/mascot.ns`: the waiting mascot as a 16-gray bitmap, written by
+  `bin/proxy --write-mascot` from `Mascot.kt`. While a page loads the app dims what is on
+  screen (`Dim`, `DrawDim`: a pattern filled in `modeBic` from the app's own view, over the
+  page view) and, when the load came from the address editor or the app opening, draws the
+  mascot over it.
+- `newton/tests/*.newt`: newt64 tests for `logic.ns`.
+- `tools/newton-build.sh`, `tools/toolkit/`: package builder (prelude, `AddStepForm` and
+  `StepDeclare`, epilogue).
+
+### Commands
+
+- `newton/test.sh`: runs the logic tests. newt64 stops silently on an error and still exits 0,
+  so a test passes only if it prints `ALL PASSED`.
+- `newton/build.sh`: joins `logic.ns` and `app.ns` into `newton/build/Proxipia.ns` and writes
+  `newton/build/Proxipia.pkg`.
+- The local newt64 is patched (`src/newt_core/NewtBC.c`, `NBCGenCodeEnv`): upstream emits
+  pop-handlers as `07 00 01`, and Newton OS only accepts `07 00 07`, so every
+  `try ... onexception` failed on the Newton with -48805 (unknown bytecode). A fresh clone
+  needs the same one-line fix. -48805 is missing from Apple's error table.
+- A second local newt64 patch (`NBCGenIfThenElse`, same file): upstream compiles an `if`
+  without an `else`, where its value is used (last expression of a method, right side of
+  `:=`), to push nothing when the condition is false. newt64 tolerates that; the Newton
+  reports `evt.ex.abt.bus` a little later. `build.sh` refuses to build without both patches.
+- Still unpatched: a bare `return;` and an empty function body also return with nothing on
+  the stack. Write `return nil;` and give every function a value.
+- Top-level `name := value` variables (such as `kAppSymbol`) exist only during the build.
+  Code that runs on the Newton must use `constant` or a literal, or it fails with -48807.
+- `vfPen(n)`, `vfInset(n)` and the other functions in `prelude.ns` also exist only during the
+  build: fine in a template's slot value, an undefined function (-48808) inside a method.
+- `<<` and `>>` compile to calls of `shiftLeft` and `shiftRight`, which a Newton does not
+  have (-48808). newt64 also does not fold a constant's expression, so a `constant` defined
+  with a shift failed wherever a method used it: `vVisible` in the page's divider did. The
+  shift-defined constants in `tools/toolkit/prelude.ns` are now written as numbers; never use
+  a shift in code for the Newton (multiply or `div` instead).
+- `newton/tests/probe.ns` is a probe app for the Newton or Einstein: it runs small pieces of
+  code and lists which fail there. Build it like `build.sh` does, with `logic.ns` in front.
+- newt64 is at `~/src/NEWT64/build/newt64` (both scripts default to it; override with `NEWT64`).
+- In newt64, `P(x)` prints any object and `Print(x)` prints a string. `"\n"` is 10 there and 13
+  on a Newton. `ReadPkg(LoadBinary(path))` reads a built package back; it shows negative
+  integers as large positive ones.
+
+### What can be checked here, and what needs a Newton
+
+- newt64 runs the language only. The build runs the top level of the script, so it catches
+  syntax errors and unknown names in templates; code inside methods is only compiled.
+- The app runs in Einstein (`~/Applications/Einstein.app`, ROM at `~/Newton/Einstein/717006`,
+  proxy at 127.0.0.1:8081); packages for the user to install go in `~/Newton`. Only the user
+  can see and operate the Einstein window: ask them to test, name the file and say what to
+  look for. They can save a screenshot (File > Screenshot) for you to read. Look up error
+  numbers in the skill's `errors.md` and `references/nie/nie-2.0/03-ref-constants-errors.md`.
+
+### Rules
+
+- Before using a Newton proto, function, method or special slot, find its entry in the
+  *Newton Programmer's Reference* (`references/npr/`) or the Internet Enabler guide
+  (`references/nie/nie-2.0/`); do not rely on memory. If no book has it, say it is unverified.
+- Keep logic in `logic.ns` with a test; keep view templates thin.
+- Never use desktop-only functions in code that runs on the Newton (newt64's file I/O,
+  `MakeBinaryFromHex`, `MakePkg`, `SaveBinary`, `MakeNSOF`, `MakeIconFromFile`).
+- Developer signature: `TRH`. The app symbol is `'|Proxipia:TRH|`.
+
+### The wire format
+
+The app talks to the proxy's Newton port (default 8081), not to the web port. One text line
+per request (`go PART TEXT`, `edit PART URL`, `img WIDTH URL`, or `img WIDTH,GAMMA URL` with
+the gamma from the app's Prefs in tenths, 10 to 20); the reply is a decimal byte
+count as eight ASCII digits, then that many bytes of Newton Streamed Object Format (the app
+reads both by byte count; a text-line read of the length lost the bytes behind it). Part 0
+asks for a page afresh: if a photograph comes early, the reply is the page's opening alone
+(`part: 0`, the blocks up to that photograph; `NewtonPage.leadFrame`), the app fetches its
+pictures and then asks for part 1, which comes from the same reading of the page and
+begins with the same blocks (`Continue`, `ShowRest`, `KeepPictures`). Any other request
+for part 1 reads the page again. The reply
+goes out 2048 bytes at a time and the app sends a `+` line for each further piece: sent
+whole, a 43 KB picture stalled just short of its end in Einstein. With a key (`SharedKey.kt`,
+`~/.proxipia/key`) the app first sends `hello NONCE` and reads 56 bytes (the proxy's nonce
+as 16 hex digits and a 40-digit HMAC-SHA1 tag), then sends `auth TAG REQUEST`; the hash is
+written out in `logic.ns` (`Sha1`, `Hmac`, `Tag`), and the tests on both sides use the same
+known values. newt64 has no `Bxor` (a Newton does), so the tests define one. The frames
+are built in `NewtonPage.kt` and `Images.toNewtonBitmap` (a table is block kind 9 with `n`
+columns, `w` column shares and `r` rows of cell blocks); block kinds and style bits there
+must match the constants at the top of `logic.ns`.

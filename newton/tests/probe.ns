@@ -1,0 +1,76 @@
+// A probe app for a real Newton or Einstein: runs small pieces of NewtonScript one at a
+// time and lists which ones fail there. Built by newton/build.sh with src/logic.ns in front.
+// Used to find constructs that newt64 compiles in a way the Newton does not accept.
+
+kAppName := "ProxProbe:TRH";
+kAppSymbol := '|ProxProbe:TRH|;
+kAppLabel := "ProxProbe";
+
+newt.theForm := {
+	_proto: protoApp,
+	title: "ProxProbe",
+	viewJustify: vjParentLeftH + vjParentTopV,
+	viewBounds: {left: 0, top: 0, right: 320, bottom: 434},
+	logic: ProxLogic,
+	fText: "",
+
+	Code: func(exception)
+		if HasSlot(exception, 'error) then exception.error
+		else if HasSlot(exception, 'data) and IsInteger(exception.data) then exception.data
+		else -1,
+
+	Run: func(name, test)
+	begin
+		try begin
+			local got := call test with ();
+			self.fText := self.fText & name & " ok " & got & unicodeCR;
+		end
+		onexception |evt.ex| do
+			self.fText := self.fText & name & " FAIL " & self:Code(CurrentException()) & unicodeCR;
+	end,
+
+	viewSetupFormScript: func()
+	begin
+		local lg := logic;
+		self.fText := "";
+		self:Run("01 local set", func() begin local n := 1; n := n + 1; n end);
+		self:Run("02 for empty", func() begin for i := 0 to 3 do nil; 1 end);
+		self:Run("03 for sum", func() begin local n := 0; for i := 0 to 3 do n := n + i; n end);
+		self:Run("04 while", func() begin local n := 0; while n < 3 do n := n + 1; n end);
+		self:Run("05 str aref", func() begin local s := "abc"; s[1] end);
+		self:Run("06 Ord", func() Ord($a));
+		self:Run("07 for return", func() begin for i := 0 to 3 do if i = 2 then return i; 9 end);
+		self:Run("08 for break", func() begin local n := 0; for i := 0 to 3 do begin if i = 2 then break; n := i; end; n end);
+		self:Run("09 local in loop", func() begin local n := 0; for i := 0 to 3 do begin local c := i * 2; n := c; end; n end);
+		self:Run("10 strlen", func() StrLen("abc"));
+		self:Run("11 for strlen", func() begin local s := "abc"; local n := 0; for i := 0 to StrLen(s) - 1 do n := n + Ord(s[i]); n end);
+		self:Run("12 IsDigit", func() lg:IsDigit($5));
+		self:Run("13 Trim", func() lg:Trim("  a b  "));
+		self:Run("14 ParseNumber", func() lg:ParseNumber("8081"));
+		self:Run("15 ParseIP", func() lg:ParseIP("127.0.0.1"));
+		self:Run("16 RequestLine", func() StrLen(lg:RequestLine("go", 1, "example.com")));
+		self:Run("17 FontFor", func() lg:FontFor(1, 0, 10));
+		self:Run("18 StylesFor", func() Length(lg:StylesFor(0, [3, 1, 4, 16], 10)));
+		self:Run("19 LinkAt", func() lg:LinkAt([0, 5, 2], 3));
+		self:Run("20 Visit", func() begin local h := []; lg:Visit(h, "a", 30); lg:Visit(h, "b", 30); Length(h) end);
+		self:Run("21 ScrollTo", func() lg:ScrollTo(0, 1, 100, 500));
+		self:Run("22 StatusFor", func() lg:StatusFor({title: "T", url: "u", part: 1, parts: 2, edit: nil}));
+		self:Run("23 ErrorText", func() lg:ErrorText(-1));
+		self:Run("24 foreach", func() begin local n := 0; foreach x in [1, 2, 3] do n := n + x; n end);
+		self:Run("25 array aref", func() begin local a := [5, 6]; a[1] end);
+		self:Run("26 char compare", func() begin local s := "a.b"; s[1] = $. end);
+		self:Run("27 SubStr", func() SubStr("abcdef", 1, 3));
+		self:Run("28 nested if", func() begin local n := nil; (if n then n else 0) * 10 + 3 end);
+	end,
+};
+
+resultText := {
+	viewClass: clParagraphView,
+	viewFlags: vVisible + vReadOnly,
+	viewBounds: {left: 6, top: 18, right: -6, bottom: -24},
+	viewJustify: vjParentFullH + vjParentFullV,
+	viewFont: ROM_fontSystem9,
+	text: "",
+	viewSetupFormScript: func() self.text := :Parent().fText,
+};
+AddStepForm(newt.theForm, resultText);

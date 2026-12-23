@@ -1,0 +1,515 @@
+// Text strings (slot values, mostly NewtonScript source) extracted from the NTK layout file NETTMFSM.LYT
+// (NSOF binary; UTF-16BE string runs dumped in file order, slot names omitted). Not a complete project dump.
+
+// ---- string @195 ----
+NetTimeFSM
+
+// ---- string @534 ----
+call kUnitFSMCleanUpFunc with (thisView, UNIT_InetProtos, 'protoFSM);
+
+
+// ---- string @704 ----
+//  Newton Developer Technical Support Sample Code
+//  NetTimeFSM - An NTK Finite State Machine Implementation
+//  by Jim Schram, Newton Developer Technical Support
+//  Copyright ©1997 Newton, Inc.  All rights reserved.
+//  
+//  You may incorporate this sample code into your applications without
+//  restriction.  This sample code has been provided "AS IS" and the
+//  responsibility for its operation is 100% yours.  You are not
+//  permitted to modify and redistribute the source as "DTS Sample Code."
+//  If you are going to re-distribute the source, we require that you
+//  make it clear in the source that the code was descended from
+//  Newton, Inc. provided sample code, but that you've made changes.
+
+
+// ---- string @2114 ----
+'NetTimeFSM
+
+// ---- string @2236 ----
+unitFSM
+
+// ---- string @2336 ----
+unitState
+
+// ---- string @2435 ----
+unitEvent
+
+// ---- string @2483 ----
+func()
+begin
+    fsm.fNetTimeEndpointFSM := nil;
+    fsm.fRemoteIPAddress := nil;
+    fsm.fLinkID := nil;
+    
+    :DoEvent('OpenLink, nil);
+end
+
+// ---- string @2757 ----
+'Create
+
+// ---- string @2787 ----
+'OpenLink
+
+// ---- string @2834 ----
+Create
+
+// ---- string @2888 ----
+'Genesis
+
+// ---- string @2958 ----
+Genesis
+
+// ---- string @3010 ----
+unitState
+
+// ---- string @3125 ----
+unitEvent
+
+// ---- string @3169 ----
+'OpenLink
+
+// ---- string @3203 ----
+func()
+begin
+    InetGrabLinkVerbose(fLinkID, self, 'MGrabLinkCallback);
+end
+
+// ---- string @3369 ----
+func(linkID, statusFrame, error)
+begin
+    fLinkID := linkID;      // make sure it's set...
+    
+    if error then
+        :DoEvent('OpenLinkFailure, [error]);
+    else if statusFrame.linkStatus = 'Connected then
+        :DoEvent('OpenLinkSuccess, nil);
+end
+
+// ---- string @3843 ----
+kAppSymbol
+
+// ---- string @3883 ----
+Open Link
+
+// ---- string @3939 ----
+unitEvent
+
+// ---- string @3983 ----
+'GetAddress
+
+// ---- string @4021 ----
+'OpenLinkSuccess
+
+// ---- string @4069 ----
+func()
+begin
+    :DoEvent('GetAddress, nil);
+end
+
+// ---- string @4169 ----
+Open Link Success
+
+// ---- string @4241 ----
+unitEvent
+
+// ---- string @4285 ----
+'CleanUp
+
+// ---- string @4317 ----
+'OpenLinkFailure
+
+// ---- string @4365 ----
+func(error)
+begin
+    :DoEvent('CleanUp, nil);
+end
+
+// ---- string @4469 ----
+Open Link Failure
+
+// ---- string @4613 ----
+unitState
+
+// ---- string @4718 ----
+unitEvent
+
+// ---- string @4776 ----
+func()
+begin
+    DNSGetAddressFromName(GetUserConfig(kNetTimeHostSymbol), self, 'MGetAddressCallback);
+end
+
+// ---- string @5002 ----
+func(results, error)
+begin
+    if error
+    or not results
+    or Length(results) < 1 then
+        return :DoEvent('GetAddressFailure, [error]);
+    
+    :DoEvent('GetAddressSuccess, [results]);
+end
+
+// ---- string @5372 ----
+kAppSymbol
+
+// ---- string @5412 ----
+Get Address
+
+// ---- string @5472 ----
+unitEvent
+
+// ---- string @5516 ----
+'ConnectEndpoint
+
+// ---- string @5564 ----
+'GetAddressSuccess
+
+// ---- string @5616 ----
+func(results)
+begin
+    fRemoteIPAddress := results[0].resultIPAddress;
+    
+    :DoEvent('ConnectEndpoint, nil);
+end
+
+// ---- string @5842 ----
+Get Address Success
+
+// ---- string @5918 ----
+unitEvent
+
+// ---- string @5962 ----
+'CloseLink
+
+// ---- string @5998 ----
+'GetAddressFailure
+
+// ---- string @6050 ----
+func(error)
+begin
+    :DoEvent('CloseLink, nil);
+end
+
+// ---- string @6158 ----
+Get Address Failure
+
+// ---- string @6306 ----
+unitState
+
+// ---- string @6406 ----
+unitEvent
+
+// ---- string @6454 ----
+func()
+begin
+    fNetTimeEndpointFSM := GetLayout("NetTimeEndpointFSM"):InstantiateAndPerform(fsm, 'Create, nil);
+    fNetTimeEndpointFSM:DoEvent('Connect, [self, 'MConnectCallback, fLinkID, fRemoteIPAddress]);
+end
+
+// ---- string @6896 ----
+'ConnectEndpoint
+
+// ---- string @6958 ----
+func(status, error)
+begin
+    if error then
+        :DoEvent('ConnectEndpointFailure, [error]);
+    else if status = 'Connected then
+        :DoEvent('ConnectEndpointSuccess, nil);
+end
+
+// ---- string @7310 ----
+Connect Endpoint
+
+// ---- string @7392 ----
+unitEvent
+
+// ---- string @7436 ----
+func()
+begin
+    fNetTimeEndpointFSM:GetEndpoint():SetInputSpec({    _proto:     fInputSpec,
+                                                                                    _parent:    fsm,    });
+end
+
+// ---- string @7714 ----
+'SetClock
+
+// ---- string @7758 ----
+'ConnectEndpointSuccess
+
+// ---- string @7824 ----
+{   async:                  true,
+    reqTimeout:         30000,      // timeout in 30 seconds
+    form:                   'bytes,
+    termination:            {   byteCount:  4,  },
+    inputScript:            func(ep, data, terminator, options)
+                                begin
+                                    :DoEvent('SetClock, [{  fRemoteTime:    data,
+                                                                        fLocalTime:     TimeInSeconds(),    }]);
+                                end,
+    completionScript:   func(ep, options, result)
+                                begin
+                                    :DoEvent('Failure, [result]);
+                                end,    }
+
+// ---- string @8676 ----
+Connect Endpoint Success
+
+// ---- string @8762 ----
+unitEvent
+
+// ---- string @8806 ----
+func(error)
+begin
+    :DoEvent('CloseLink, nil);
+end
+
+// ---- string @8930 ----
+'CloseLink
+
+// ---- string @8976 ----
+'ConnectEndpointFailure
+
+// ---- string @9036 ----
+Connect Endpoint Failure
+
+// ---- string @9102 ----
+'ConnectEndpoint
+
+// ---- string @9202 ----
+Connect Endpoint
+
+// ---- string @9272 ----
+unitState
+
+// ---- string @9316 ----
+'SetClock
+
+// ---- string @9457 ----
+unitEvent
+
+// ---- string @9505 ----
+//  Local (Newton) time base = number of seconds since Midnight January 1, 1993 with GMT and DST location adjustments factored in
+//  Remote (Atomic Clock) time base = number of seconds since Midnight January 1, 1900 in GMT
+//  Steps to calculate correct local time:
+//      1. Convert remote time base to Newton time base
+//      2. Adjust for Greenwich Mean Time (GMT) offset based on current location (i.e. the city the user chose in the emporia popup; the current worksite)
+//      3. Adjust for Daylight Savings Time (DST) using the GMT-adjusted time
+
+func(sample)
+begin
+    try
+        local localTime := sample.fLocalTime;
+        local remoteTime := :MCalculateDeltaTime(sample.fRemoteTime, fNewtonEpoch) + GetUserConfig('location).gmt;
+        remoteTime := remoteTime + (60 * DSTOffset(TimeInSecondsToTime(remoteTime), GetUserConfig('location)));
+        
+        if Abs(remoteTime - localTime) < (60 * GetUserConfig(kNetTimeMaxDeltaSymbol)) then
+            begin
+                SetTimeInSeconds(remoteTime);
+                PlaySound(kNetTimeChime);
+            end;
+        else
+            begin
+                PlaySound(ROM_HiliteSound);
+                if kDebugOn then print("Clock not set. Remote time outside user-defined safety range of " & GetUserConfig(kNetTimeMaxDeltaSymbol) & " minutes.");
+            end;
+        
+        if kDebugOn then print("Remote time with GMT and daylight savings adjustments = " & :MTimeInSecondsToDateTimeString(remoteTime));
+        if kDebugOn then print("Local time (when remote time was received) = " & :MTimeInSecondsToDateTimeString(localTime));
+        
+    onexception |evt.ex| do
+        begin
+            if kDebugOn then print("The following exception occured while calculating the NetTime setting:  " & :ObjectToString(CurrentException()));
+        end;
+    
+    :DoEvent('DisconnectEndpoint, nil);
+end
+
+// ---- string @12875 ----
+'SetClock
+
+// ---- string @12909 ----
+'DisconnectEndpoint
+
+// ---- string @12977 ----
+//  Subtract two 32-bit unsigned long integers, each represented as two 4-element arrays of unsigned bytes.
+//  E.g.  The integer value 439,041,101 = 0x1A2B3C4D = [0x1A, 0x2B, 0x3C, 0x4D] = [26, 43, 60, 77]
+//  Note: "upper" is assumed to be larger than "lower" such that the result is a positive number which fits into 30 bits.
+//  This is necessary to work around the 30-bit integer limitation of NewtonScript.
+//  The algorithm is basically just what you do using paper and pencil.
+
+func(upper, lower)  //  result = upper - lower
+begin
+    upper := Clone(upper);
+    
+    for i:=3 to 0 by -1 do
+        begin
+            if lower[i] > upper[i] then     // borrow
+                begin
+                    if i > 0 then
+                        upper[i-1] := upper[i-1] - 1;
+                    upper[i] := upper[i] + 256;
+                end;
+            upper[i] := upper[i] - lower[i];
+        end;
+    
+    (upper[0]<<24) + (upper[1]<<16) + (upper[2]<<8) + upper[3];
+end
+
+// ---- string @14703 ----
+//  Meticulous hand-crafted calculations have resulted in the following magic constant.
+//  The value it represents is the number of seconds between Midnight January 1, 1900 and Midnight January 1, 1993.
+//  This is used to adjust an RFC 868 compliant network time service result into a value the Newton understands.
+//  Each element of the array is actually one byte of a 4-byte unsigned long integer.
+//  For the curious, the true value as an integer is too large for NewtonScript's 30-bit integers (2,934,835,200 or 0xAEEE0800).
+
+[174, 238, 8, 0]
+
+// ---- string @15821 ----
+//  Return the date and time as a string of the form "YYYY.MM.DD HH:MM:SS" without using the local bundle -- FOR DEBUGGING PURPOSES ONLY.
+
+func(timeInSeconds)
+begin
+    local x := DateFromSeconds(timeInSeconds);
+    x.year & "." & x.month & "." & x.date & " " & x.hour & ":" & x.minute & ":" & x.second;
+end
+
+// ---- string @16441 ----
+Set Clock
+
+// ---- string @16497 ----
+unitEvent
+
+// ---- string @16535 ----
+func(error)
+begin
+    :DoEvent('DisconnectEndpoint, nil);
+end
+
+// ---- string @16677 ----
+'Failure
+
+// ---- string @16719 ----
+'DisconnectEndpoint
+
+// ---- string @16777 ----
+Failure
+
+// ---- string @16851 ----
+Set Clock
+
+// ---- string @16907 ----
+unitState
+
+// ---- string @17010 ----
+unitEvent
+
+// ---- string @17054 ----
+'DisconnectEndpoint
+
+// ---- string @17122 ----
+func()
+begin
+    fNetTimeEndpointFSM:DoEvent('Disconnect, [self, 'MDisconnectCallback]);
+    fNetTimeEndpointFSM := fNetTimeEndpointFSM:Release();
+end
+
+// ---- string @17436 ----
+func(status, error)
+begin
+    if error
+    or status = 'Disconnected then
+        :DoEvent('DisconnectDone, nil);
+end
+
+// ---- string @17666 ----
+Disconnect Endpoint
+
+// ---- string @17742 ----
+unitEvent
+
+// ---- string @17786 ----
+'DisconnectDone
+
+// ---- string @17842 ----
+func()
+begin
+    :DoEvent('CloseLink, nil);
+end
+
+// ---- string @17956 ----
+'CloseLink
+
+// ---- string @17996 ----
+Disconnect Done
+
+// ---- string @18044 ----
+'DisconnectEndpoint
+
+// ---- string @18150 ----
+Disconnect Endpoint
+
+// ---- string @18226 ----
+unitState
+
+// ---- string @18332 ----
+unitEvent
+
+// ---- string @18394 ----
+func()
+begin   
+    if fNetTimeEndpointFSM then
+        fNetTimeEndpointFSM := fNetTimeEndpointFSM:Release();
+    
+    InetReleaseLinkVerbose(fLinkID, self, 'MReleaseLinkCallback);
+end
+
+// ---- string @18744 ----
+func(linkID, newStatus, error)
+begin
+    :DoEvent('CloseLinkComplete, [error]);
+end
+
+// ---- string @18920 ----
+kAppSymbol
+
+// ---- string @18960 ----
+Close Link
+
+// ---- string @19018 ----
+unitEvent
+
+// ---- string @19076 ----
+'CloseLinkComplete
+
+// ---- string @19128 ----
+func(error)
+begin
+    :DoEvent('CleanUp, nil);
+end
+
+// ---- string @19232 ----
+Close Link Complete
+
+// ---- string @19384 ----
+unitState
+
+// ---- string @19482 ----
+unitEvent
+
+// ---- string @19526 ----
+func()
+begin
+    fLinkID := nil;
+    fRemoteIPAddress := nil;
+    fNetTimeEndpointFSM := nil;
+    :MAutoDisconnect();
+end
+
+// ---- string @19782 ----
+Clean Up
+
+// ---- string @19868 ----
+Net Time FSM

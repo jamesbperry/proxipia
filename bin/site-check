@@ -1,0 +1,35 @@
+#!/bin/bash
+# Checks the site scripts against the pages they name. A script lists pages of each kind it
+# lays out in "// @sample URL" lines; this reads each one through the running proxy and
+# prints a line for it: which script took it, how big the result is, and anything wrong.
+# Sites change their pages: run it when a site starts to look plain on the Newton.
+#
+#   bin/site-check [NAME ...]    the scripts named (nytimes, or sites/nytimes.js); all if none
+#
+# A sample that redirects to today's page (a front page, a feed) stays good for ever; one
+# for an article lasts as long as the article does.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+names=("$@"); [ ${#names[@]} -gt 0 ] || names=("$root"/sites/*.js)
+bad=0
+for n in "${names[@]}"; do
+  f=$n; [ -f "$f" ] || f="$root/sites/$(basename "$n" .js).js"
+  [ -f "$f" ] || { echo "no such script: $n"; bad=1; continue; }
+  echo "$(basename "$f")"
+  grep -E '^// @sample ' "$f" | sed 's/^\/\/ @sample *//' > "$work/samples"
+  [ -s "$work/samples" ] || echo "  (no @sample lines)"
+  while read -r url; do
+    "$root/bin/site-snap" "$url" "$work/out" quick show=0 > "$work/summary" 2>&1
+    by=$(sed -n 's/^by: \([^ ]*\).*/\1/p' "$work/summary")
+    size=$(sed -n 's/^blocks: \([0-9]*\) (\(.*\)), parts.*, \([0-9]*\) ms in all/\1 blocks (\2), \3 ms/p' "$work/summary")
+    text=$(sed -n 's/^text: \([0-9]*%\).*/\1 of the text/p' "$work/summary")
+    mark=ok
+    [ "$by" = "$(basename "$f")" ] || { mark=NOT; bad=1; }
+    echo "  $mark  $url"
+    echo "      ${by:-no answer}: $size, $text"
+    grep -E '^(SCRIPT FAILED|!)' "$work/summary" | sed 's/^/      /'
+  done < "$work/samples"
+done
+exit $bad

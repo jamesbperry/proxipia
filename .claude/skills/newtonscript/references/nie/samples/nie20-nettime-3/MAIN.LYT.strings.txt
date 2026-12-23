@@ -1,0 +1,112 @@
+// Text strings (slot values, mostly NewtonScript source) extracted from the NTK layout file MAIN.LYT
+// (NSOF binary; UTF-16BE string runs dumped in file order, slot names omitted). Not a complete project dump.
+
+// ---- string @199 ----
+Main.t
+
+// ---- string @670 ----
+"Automatically synchronize the Newton's clock to the following RFC 868 compliant network time server every time an ISP link is established."
+
+// ---- string @1011 ----
+ROM_fontSystem9
+
+// ---- string @1076 ----
+Instructions
+
+// ---- string @1170 ----
+"Net time server address or name:"
+
+// ---- string @1326 ----
+Net Time Host
+
+// ---- string @1535 ----
+// be sure to call inherited:?ViewSetupFormScript()
+func()
+begin
+    inherited:?ViewSetupFormScript();
+    if not text := GetUserConfig(kNetTimeHostSymbol) then
+        text := "ntp2.usno.navy.mil";
+end
+
+// ---- string @1945 ----
+// must return the value of inherited:?ViewQuitScript()
+func()
+begin
+    SetUserConfig(kNetTimeHostSymbol, text);
+    inherited:?ViewQuitScript();
+end
+
+// ---- string @2361 ----
+"Max acceptable minutes different:"
+
+// ---- string @2523 ----
+Max Delta
+
+// ---- string @2643 ----
+// be sure to call inherited:?ViewSetupFormScript()
+func()
+begin
+    inherited:?ViewSetupFormScript();
+    maxValue := 999;
+    minValue := 1;
+    if not IsInteger(value := GetUserConfig(kNetTimeMaxDeltaSymbol)) then
+        value := 90;
+end
+
+// ---- string @3119 ----
+// must return the value of inherited:?ViewQuitScript()
+func()
+begin
+    SetUserConfig(kNetTimeMaxDeltaSymbol, value);
+    inherited:?ViewQuitScript();
+end
+
+// ---- string @3615 ----
+vMaxDelta
+
+// ---- string @3707 ----
+kAppSymbol
+
+// ---- string @3757 ----
+// This function will be called whenever the NIE link status changes.
+//
+func(linkID, statusFrame)
+begin
+    if statusFrame.infoStatus = 'okToDisconnect then
+        return not fNetTimeFSM;
+    else if statusFrame.infoStatus = 'Connected then
+        :MAutoConnect();
+    
+    nil;
+end
+
+// ---- string @4305 ----
+func()
+begin
+    if not fNetTimeFSM then
+        fNetTimeFSM := GetLayout("NetTimeFSM"):InstantiateAndPerform(self, 'Create, nil);
+end
+
+// ---- string @4581 ----
+func()
+begin
+    if fNetTimeFSM then
+        fNetTimeFSM := fNetTimeFSM:Release();
+end
+
+// ---- string @4793 ----
+func()
+begin
+    RemoveSlot(self, 'viewBounds);
+    :SyncView();
+end
+
+// ---- string @4947 ----
+// This function will be called whenever userconfig changes.
+//
+func(what)
+begin
+    if what = kInetServicesSymbol
+    and GlobalFnExists('RegInetLinkStatusChange) then
+        RegInetLinkStatusChange(kAppSymbol, GetRoot().(kAppSymbol), 'MLinkStatusChangeCallback);
+end

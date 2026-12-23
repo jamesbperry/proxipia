@@ -1,0 +1,116 @@
+// Text strings (slot values, mostly NewtonScript source) extracted from the NTK layout file NTTMNDPN.LYT
+// (NSOF binary; UTF-16BE string runs dumped in file order, slot names omitted). Not a complete project dump.
+
+// ---- string @195 ----
+NetTimeEndpointFSM
+
+// ---- string @536 ----
+unitFSM
+
+// ---- string @624 ----
+unitState
+
+// ---- string @722 ----
+unitEvent
+
+// ---- string @766 ----
+'Connect
+
+// ---- string @812 ----
+func(clientFrame, clientSymbol, linkID, remoteIPAddress)
+begin
+    fsm.fLinkID := linkID;
+    fsm.fRemoteIPAddress := remoteIPAddress;
+    
+    inherited:?Action(clientFrame, clientSymbol);
+end
+
+// ---- string @1203 ----
+• Connect
+
+// ---- string @1239 ----
+'ReadyToConnect
+
+// ---- string @1289 ----
+• Ready To Connect
+
+// ---- string @1343 ----
+'NetTimeEndpointFSM
+
+// ---- string @1411 ----
+func(ep)
+begin
+    [
+        {   label:      "ilpt",                 // set the local port
+            type:       'option,
+            opCode:     opSetRequired,
+            result:     nil,
+            form:       'template,
+            data:       {
+                arglist:        [
+                        0,                              // local port number
+                        true,   ],                      // use default port
+                typelist:   [   'struct,
+                        'short,
+                        'boolean,   ],  },  },
+    ];
+end
+
+// ---- string @2089 ----
+func(ep)
+begin
+    [
+        {   label:      "itrs",                     // set the TCP remote socket
+            type:       'option,
+            opCode:     opSetRequired,
+            result:     nil,
+            form:       'template,
+            data:       {
+                arglist:        [
+                    fRemoteIPAddress,           // remote host address
+                    37, ],                              // time service port number 
+                typelist:   [   'struct,
+                    ['array, 'byte, 4],
+                    'short, ],  },  },
+    ];
+end
+
+// ---- string @2837 ----
+func(ep)
+begin
+    [
+        {   label:      "inet",
+            type:       'service,
+            opCode:     opSetRequired,
+            result:     nil,    },
+        
+        {   label:      "ilid",             // set the link id
+            type:       'option,
+            opCode:     opSetRequired,
+            result:     nil,
+            form:       'template,
+            data:       {
+                arglist:    [
+                    fLinkID,    ],
+                typelist:   [   'struct,
+                    'ulong, ],  },  },
+        
+        {   label:      "itsv",             // set the transport protocol (TCP or UDP)
+            type:       'option,
+            opCode:     opSetRequired,
+            result:     nil,
+            form:       'template,
+            data:       {
+                arglist:    [
+                    1,  ],
+                typelist:   [   'struct,
+                    'ulong, ],  },  },
+    ];
+end
+
+// ---- string @4067 ----
+call kUnitFSMCleanUpFunc with (thisView, UNIT_InetProtos, 'protoEndpointFSM);
+
+
+// ---- string @4243 ----
+Net Time Endpoint FSM

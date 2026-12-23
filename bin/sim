@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Run the Newton screen simulator. Arguments are passed through, e.g. bin/sim --zoom 3
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/_java.sh"
+cd "$here/.."
+./gradlew -q :simulator:installDist
+exec simulator/build/install/simulator/bin/simulator "$@"

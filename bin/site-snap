@@ -1,0 +1,45 @@
+#!/bin/bash
+# For working on site scripts (sites/*.js). Reads a page once through the running proxy,
+# prints what it came to, and writes into a folder:
+#   real.png       the page as the browser drew it, at the proxy's width
+#   newton-N.png   a likeness of the Newton's screen, in strips, twice the size
+#   outline.txt    the Newton page as text: one line a block
+#   page.html      the plain HTML made from the page
+#   missing.txt    every line a reader sees on the real page that the Newton version lacks
+#
+#   bin/site-snap URL FOLDER [general] [quick] [script=FILE] [rule=RULE] [show=N] [least=N]
+#
+#   general       leaves the site scripts out, to compare
+#   quick         no pictures (real.png, newton-N.png): several times faster, for the
+#                 rounds between looks
+#   script=FILE   uses that script whatever its @match lines say: a draft need not be in
+#                 sites/ yet
+#   rule=RULE     tries a clean-up rule (a CSS selector, or :text(a phrase)) on top of the
+#                 saved ones, for a page the general extraction nearly gets right
+#   show=N        prints N of the missing lines (default 12); least=N ignores lines shorter
+#                 than N characters (default 30)
+#
+# It prints which script took the page and how long it ran, SCRIPT FAILED with the reason
+# if it threw or returned nothing, counts, warnings (lines starting "!") and the missing
+# lines, longest first. The proxy must be running on this Mac.
+set -euo pipefail
+[ $# -ge 2 ] || { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+url=$1
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+shift 2
+port=${PROXIPIA_PORT:-8080}
+args=()
+for a in "$@"; do
+  case "$a" in
+    general) args+=(-d general=1) ;;
+    quick) args+=(-d quick=1) ;;
+    script=*) f=${a#script=}; args+=(--data-urlencode "script=$(cd "$(dirname "$f")" && pwd)/$(basename "$f")") ;;
+    show=*|least=*) args+=(-d "$a") ;;
+    rule=*) args+=(--data-urlencode "$a") ;;
+    *) echo "site-snap: what is \"$a\"?" >&2; exit 2 ;;
+  esac
+done
+curl -sS -G "http://127.0.0.1:$port/_dev/snap" --data-urlencode "u=$url" --data-urlencode "out=$out" ${args[@]+"${args[@]}"}
+"$(dirname "$0")/browser" hide >/dev/null 2>&1 || true
+echo "in $out"

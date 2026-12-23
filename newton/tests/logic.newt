@@ -1,0 +1,200 @@
+// Tests for src/logic.ns. Run with newton/test.sh.
+// newt64 has no Bxor; a Newton does (Programmer's Reference, 23). Stand in for it here.
+global Bxor(a, b) Bor(a, b) - Band(a, b);
+begin
+local passed := 0, failed := 0;
+local L := ProxLogic;
+local Same := nil;
+Same := func(a, b)
+begin
+	if IsString(a) and IsString(b) then return StrExactCompare(a, b) = 0;
+	if IsArray(a) and IsArray(b) then begin
+		if Length(a) <> Length(b) then return nil;
+		for i := 0 to Length(a) - 1 do
+			if not call Same with (a[i], b[i]) then return nil;
+		return true;
+	end;
+	a = b;
+end;
+local Check := func(name, got, want)
+	if call Same with (got, want) then passed := passed + 1
+	else begin
+		failed := failed + 1;
+		Print("FAIL " & name & "\n  got:  "); P(got); Print("  want: "); P(want);
+	end;
+
+try
+	// Fonts
+	call Check with ("plain body", L:FontFor(0, 0, 10), 2 + 10 * 1024);
+	call Check with ("bold body", L:FontFor(0, 1, 10), 2 + 10 * 1024 + 0x00100000);
+	call Check with ("bold italic", L:FontFor(0, 3, 9), 2 + 9 * 1024 + 0x00300000);
+	call Check with ("link is underlined", L:FontFor(0, 16, 10), 2 + 10 * 1024 + 0x00400000);
+	call Check with ("underlined link once", L:FontFor(0, 20, 10), 2 + 10 * 1024 + 0x00400000);
+	call Check with ("h1", L:FontFor(1, 0, 10), 2 + 18 * 1024 + 0x00100000);
+	call Check with ("h2 link", L:FontFor(2, 16, 10), 2 + 14 * 1024 + 0x00500000);
+	call Check with ("h3 already bold", L:FontFor(3, 1, 10), 2 + 12 * 1024 + 0x00100000);
+	call Check with ("matches simpleFont10", L:FontFor(0, 0, 10), 0x00002802);
+
+	// Styles
+	call Check with ("serif body is fancyFont10", L:FontIn({k: 0, f: 1}, 0, 10), 0x00002801);
+	call Check with ("plain block keeps the simple font", L:FontIn({k: 2}, 0, 10), 2 + 14 * 1024 + 0x00100000);
+	call Check with ("serif styles", L:StylesFor({k: 0, f: 1, t: "abc", s: [3, 1]}, 10), [3, 1 + 10 * 1024 + 0x00100000]);
+	call Check with ("centred", L:LeftFor({a: 1}, 4, 316, 232), 44);
+	call Check with ("not centred", L:LeftFor({}, 4, 316, 232), 4);
+	call Check with ("too wide to centre", L:LeftFor({a: 1}, 4, 316, 400), 4);
+	call Check with ("headline link, tap missed the text", L:LinkFor({t: "Head", l: [0, 4, 2]}, nil), 2);
+	call Check with ("headline link, tap past the end", L:LinkFor({t: "Head", l: [0, 4, 2]}, 9), 2);
+	call Check with ("link in text, tap on it", L:LinkFor({t: "See here now", l: [4, 8, 1]}, 5), 1);
+	call Check with ("link in text, tap beside it", L:LinkFor({t: "See here now", l: [4, 8, 1]}, 10), nil);
+	call Check with ("two links, tap between", L:LinkFor({t: "a b c", l: [0, 1, 0, 4, 5, 1]}, 2), nil);
+	call Check with ("no links", L:LinkFor({t: "plain"}, 2), nil);
+	call Check with ("no styles", L:StylesFor({k: 0, t: "abc"}, 10), nil);
+	call Check with ("styles", L:StylesFor({k: 0, t: "abcdef", s: [4, 0, 2, 1]}, 10),
+		[4, 0x00002802, 2, 0x00102802]);
+
+	// Links
+	call Check with ("before link", L:LinkAt([4, 13, 0, 20, 25, 3], 3), nil);
+	call Check with ("link start", L:LinkAt([4, 13, 0, 20, 25, 3], 4), 0);
+	call Check with ("link end is outside", L:LinkAt([4, 13, 0, 20, 25, 3], 13), nil);
+	call Check with ("second link", L:LinkAt([4, 13, 0, 20, 25, 3], 24), 3);
+	call Check with ("no links", L:LinkAt(nil, 2), nil);
+	call Check with ("missed tap", L:LinkAt([0, 5, 0], -1), nil);
+	call Check with ("nil offset", L:LinkAt([0, 5, 0], nil), nil);
+
+	// Numbers and addresses
+	call Check with ("length header", L:ParseNumber("1234\n"), 1234);
+	call Check with ("leading space", L:ParseNumber(" 77"), 77);
+	call Check with ("zero", L:ParseNumber("0"), 0);
+	call Check with ("not a number", L:ParseNumber("x12"), nil);
+	call Check with ("empty", L:ParseNumber(""), nil);
+	call Check with ("too long", L:ParseNumber("123456789"), nil);
+	call Check with ("ip", L:ParseIP("192.168.1.20"), [192, 168, 1, 20]);
+	call Check with ("ip zero", L:ParseIP("10.0.0.1"), [10, 0, 0, 1]);
+	call Check with ("host name", L:ParseIP("my-mac.local"), nil);
+	call Check with ("three parts", L:ParseIP("1.2.3"), nil);
+	call Check with ("five parts", L:ParseIP("1.2.3.4.5"), nil);
+	call Check with ("too big", L:ParseIP("1.2.3.256"), nil);
+	call Check with ("trailing dot", L:ParseIP("1.2.3."), nil);
+	call Check with ("double dot", L:ParseIP("1..3.4"), nil);
+
+	// Text
+	call Check with ("trim", L:Trim("  a b \n"), "a b");
+	call Check with ("trim empty", L:Trim("   "), "");
+	call Check with ("trim nil", L:Trim(nil), "");
+	call Check with ("request", L:RequestLine("go", 1, " newton wiki "), "go 1 newton wiki\n");
+
+	// History
+	local h := [];
+	L:Visit(h, "a", 3);
+	L:Visit(h, "a", 3);
+	call Check with ("same page once", h, ["a"]);
+	call Check with ("nothing to go back to", L:Back(h), nil);
+	L:Visit(h, "b", 3); L:Visit(h, "c", 3); L:Visit(h, "d", 3);
+	call Check with ("history is capped", h, ["b", "c", "d"]);
+	call Check with ("back", L:Back(h), "c");
+	call Check with ("back drops the page", h, ["b", "c"]);
+
+	// Status and scrolling
+	call Check with ("one part", L:StatusFor({title: "T", part: 1, parts: 1}), "T");
+	call Check with ("parts", L:StatusFor({title: "T", part: 2, parts: 5}), "T (2 of 5)");
+	call Check with ("scroll down", L:ScrollTo(0, 1, 300, 1000), 276);
+	call Check with ("scroll stops at end", L:ScrollTo(600, 1, 300, 1000), 700);
+	call Check with ("scroll up stops at top", L:ScrollTo(100, -1, 300, 1000), 0);
+	call Check with ("short page stays", L:ScrollTo(0, 1, 300, 120), 0);
+
+	call Check with ("unknown error", L:ErrorText(-12345), "Network error -12345.");
+	call Check with ("hex low", L:Hex2(2), "02");
+	call Check with ("span one part", L:StatusSpan({title: "T", parts: 1}, 1, 1), "T");
+	call Check with ("span single", L:StatusSpan({title: "T", parts: 5}, 2, 2), "T (2 of 5)");
+	call Check with ("span range", L:StatusSpan({title: "T", parts: 5}, 2, 4), "T (2-4 of 5)");
+	call Check with ("span opening", L:StatusSpan({title: "T", parts: 5}, 0, 0), "T");
+
+	// The rest of a page takes over the pictures its opening already has.
+	local was := [{k: 1, t: "Head"}, {k: 8, src: "a", shape: 'drawn, sw: 30, sh: 20, tried: true}, {k: 8, src: "b", tried: true}, {k: 8, src: "c"}];
+	local now := [{k: 1, t: "Head"}, {k: 8, src: "a"}, {k: 8, src: "b"}, {k: 8, src: "c"}, {k: 0, t: "More"}, {k: 8, src: "a"}];
+	call Check with ("pictures kept", L:KeepPictures(was, now), 1);
+	call Check with ("kept shape", now[1].shape, 'drawn);
+	call Check with ("kept size", now[1].sw * 100 + now[1].sh, 3020);
+	call Check with ("failed one not tried again", now[2].tried, true);
+	call Check with ("failed one has no shape", if now[2].shape then 1 else 0, 0);
+	call Check with ("unfetched one still to fetch", if now[3].tried then 1 else 0, 0);
+	call Check with ("a later copy is fetched on its own", if now[5].shape then 1 else 0, 0);
+	call Check with ("picture fits", L:PictureSize(200, 100, 300, 360), [200, 100]);
+	call Check with ("picture too wide", L:PictureSize(600, 300, 300, 360), [300, 150]);
+	call Check with ("picture too tall", L:PictureSize(200, 800, 300, 360), [90, 360]);
+	call Check with ("picture unknown height", L:PictureSize(200, 0, 300, 360), [200, 40]);
+	call Check with ("picture unknown size", L:PictureSize(0, 0, 300, 360), [300, 40]);
+	call Check with ("column edges", L:ColumnEdges([250, 750], 0, 200), [0, 50, 200]);
+	call Check with ("column edges rounding", L:ColumnEdges([333, 333, 333], 10, 110), [10, 43, 76, 110]);
+	call Check with ("more below", L:WantsMore(900, 1, 300, 1400), true);
+	call Check with ("not yet below", L:WantsMore(100, 1, 300, 1400), nil);
+	call Check with ("more above", L:WantsMore(100, -1, 300, 1400), true);
+	call Check with ("not yet above", L:WantsMore(700, -1, 300, 1400), nil);
+	call Check with ("gap before a table", L:GapBefore(9), 4);
+	call Check with ("near above", L:Near(252, 250, 4), true);
+	call Check with ("picture number", L:PictureNumber(250, 17), "250,17");
+	call Check with ("picture number unset", L:PictureNumber(250, nil), "250,15");
+	call Check with ("picture number too high", L:PictureNumber(96, 40), "96,20");
+	call Check with ("picture request", L:RequestLine("img", L:PictureNumber(250, 10), "https://a.com/b.jpg"), "img 250,10 https://a.com/b.jpg\n");
+	call Check with ("gamma text", L:GammaText(15), "1.5");
+	call Check with ("gamma text whole", L:GammaText(20), "2.0");
+	call Check with ("sha1 empty", L:HexOf(L:Sha1([])), "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709");
+	call Check with ("sha1 abc", L:HexOf(L:Sha1(L:PlainBytes("abc"))), "A9993E364706816ABA3E25717850C26C9CD0D89D");
+	call Check with ("sha1 two blocks", L:HexOf(L:Sha1(L:PlainBytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))), "84983E441C3BD26EBAAE4AA1F95129E5E54670F1");
+	call Check with ("sha1 55 bytes", L:HexOf(L:Sha1(Array(55, 97))), "C1C8BBDC22796E28C0E15163D20899B65621D65A");
+	call Check with ("sha1 56 bytes", L:HexOf(L:Sha1(Array(56, 97))), "C2DB330F6083854C99D4B5BFB6E8F29F201BE699");
+	call Check with ("sha1 64 bytes", L:HexOf(L:Sha1(Array(64, 97))), "0098BA824B5C16427BD7A1122A5A442A25EC644D");
+	call Check with ("hmac rfc 2202 case 2", L:HexOf(L:Hmac(L:PlainBytes("Jefe"), L:PlainBytes("what do ya want for nothing?"))), "EFFCDF6AE5EB2FA2D27416D5F184DF9C259A7C79");
+	call Check with ("hmac rfc 2202 case 1", L:HexOf(L:Hmac(Array(20, 11), L:PlainBytes("Hi There"))), "B617318655057264E28BC0B6FB378C8EF146BE00");
+	call Check with ("hmac long key", L:HexOf(L:Hmac(Array(80, 170), L:PlainBytes("Test Using Larger Than Block-Size Key - Hash Key First"))), "AA4AE5E15272D00E95705637CE8A3B55ED402112");
+	call Check with ("key bytes", L:KeyBytes(" K7mq-X3hf "), [107, 55, 109, 113, 120, 51, 104, 102]);
+	call Check with ("plain bytes", L:PlainBytes("a\tb" & Chr(233) & "\n"), [97, 98, 63]);
+	call Check with ("hex4", L:Hex4(43981), "ABCD");
+	call Check with ("tag proxy", L:Tag("k7mq-x3hf-2abc", "proxy", "0011223344556677", "8899aabbccddeeff", nil), "D792AF33CC5209266FFAB9B8843AB1DAD80E65FE");
+	call Check with ("tag newton", L:Tag("K7MQ X3HF 2ABC", "newton", "0011223344556677", "8899aabbccddeeff", "go 1 https://example.com/"), "4D981BD090F1C0229A71618D2D684DCCE1B94AF2");
+	call Check with ("drag down the page", L:DragTo(0, 100, 0, 40, 0, 500), [0, 140]);
+	call Check with ("drag stops at the top", L:DragTo(0, 20, 0, -60, 0, 500), [0, 0]);
+	call Check with ("drag stops at the end", L:DragTo(0, 480, 0, 60, 0, 500), [0, 500]);
+	call Check with ("drag sideways", L:DragTo(10, 0, 30, 0, 200, 0), [40, 0]);
+	call Check with ("drag sideways stops", L:DragTo(10, 0, 300, 0, 200, 0), [200, 0]);
+	call Check with ("short url secure", L:ShortUrl("https://example.com/a", 40).secure, true);
+	call Check with ("short url text", L:ShortUrl("https://example.com/a", 40).text, "example.com/a");
+	call Check with ("short url plain", L:ShortUrl("http://example.com/a", 40).text, "http://example.com/a");
+	call Check with ("short url not secure", L:ShortUrl("http://example.com/a", 40).secure, nil);
+	call Check with ("short url drops query", L:ShortUrl("https://example.com/find?q=newton&x=1", 40).text, "example.com/find");
+	call Check with ("short url drops fragment", L:ShortUrl("https://example.com/a#part", 40).text, "example.com/a");
+	call Check with ("short url cuts path start", L:ShortUrl("https://en.wikipedia.org/wiki/Category:Apple_Newton_software", 34).text, "en.wikipedia.org/...ewton_software");
+	call Check with ("short url fits exactly", StrLen(L:ShortUrl("https://en.wikipedia.org/wiki/Category:Apple_Newton_software", 34).text), 34);
+	call Check with ("short url long host", L:ShortUrl("https://a-very-long-host-name.example.org/x/y/z", 20).text, "a-very-long-host-...");
+	call Check with ("short url http path", L:ShortUrl("http://example.com/one/two/three/four/five", 30).text, "http://example.com/...our/five");
+	call Check with ("search words stay", L:ShortUrl("newton messagepad 2100", 40).text, "newton messagepad 2100");
+	call Check with ("search words with question", L:ShortUrl("what is a newton?", 40).text, "what is a newton?");
+	call Check with ("long search words", L:ShortUrl("newton messagepad 2100 review", 12).text, "newton me...");
+	call Check with ("one line", L:OneLine(" https://exa\rmple.com/\r"), "https://example.com/");
+	begin
+		local favs := [];
+		call Check with ("favorite added", L:AddFavorite(favs, "A", "https://a.com/", 3), true);
+		call Check with ("favorite not twice", L:AddFavorite(favs, "A", "https://a.com/", 3), nil);
+		L:AddFavorite(favs, "B", "https://b.com/", 3);
+		L:AddFavorite(favs, "C", "https://c.com/", 3);
+		call Check with ("favorites full", L:AddFavorite(favs, "D", "https://d.com/", 3), nil);
+		call Check with ("favorite found", L:FavoriteIndex(favs, "https://b.com/"), 1);
+		call Check with ("favorite removed", L:RemoveFavorite(favs, "https://a.com/"), true);
+		call Check with ("favorites left", Length(favs), 2);
+		call Check with ("favorites order", favs[0].url, "https://b.com/");
+		call Check with ("favorite not there", L:RemoveFavorite(favs, "https://zzz.com/"), nil);
+	end;
+	call Check with ("near below", L:Near(359, 360, 4), true);
+	call Check with ("not near", L:Near(40, 180, 4), nil);
+	call Check with ("hex high", L:Hex2(255), "FF");
+	call Check with ("hex mixed", L:Hex2(0x4A), "4A");
+	call Check with ("indent quote", L:Indent(6), 14);
+	call Check with ("gap heading", L:GapBefore(1), 8);
+onexception |evt.ex| do begin
+	failed := failed + 1;
+	Print("EXCEPTION\n"); P(CurrentException());
+end;
+
+Print("passed " & passed & ", failed " & failed & "\n");
+if failed = 0 then Print("ALL PASSED\n");
+end;

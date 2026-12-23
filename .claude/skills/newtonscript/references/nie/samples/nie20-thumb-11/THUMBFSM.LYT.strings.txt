@@ -1,0 +1,980 @@
+// Text strings (slot values, mostly NewtonScript source) extracted from the NTK layout file THUMBFSM.LYT
+// (NSOF binary; UTF-16BE string runs dumped in file order, slot names omitted). Not a complete project dump.
+
+// ---- string @195 ----
+ThumbFSM
+
+// ---- string @681 ----
+func(reason, state, event, params)
+begin
+    local s :=  "FSM = " & :ObjectToString(declareSelf)
+                    & "\nReason = " & :ObjectToString(reason)
+                    & "\nState = " & :ObjectToString(state)
+                    & "\nEvent = " & :ObjectToString(event)
+                    & "\nParams = " & :ObjectToString(params);
+    
+    :MTrace(s);
+    print(SubstituteChars(s, "\n", "\t"));
+end
+
+// ---- string @1425 ----
+func(message)
+begin
+    local view := BuildContext(GetLayout("ThumbResults.t"));
+    view:Open();
+    view:MMessage(message);
+end
+
+// ---- string @1821 ----
+func(s)     // Assumes an open and visible protoStaticText view in the application's base view called vTraceBox.
+begin
+    local base := GetRoot().(kAppSymbol);
+    
+    if base
+    and call kViewIsOpenFunc with (base)
+    and base.vTraceBox
+    and call kViewIsOpenFunc with (base.vTraceBox) then
+        begin
+            SetValue(base.vTraceBox, 'text, s);
+            RefreshViews();
+        end;
+end
+
+// ---- string @2557 ----
+// where = string describing location of error
+// error = NewtonScript object (e.g. integer, real number, exception frame, etc.) describing the error
+
+func(where, error)
+begin
+    if not error
+    or error = -16005
+    or fAbort then
+        return;
+    
+    GetRoot():Notify(kNotifyAlert, kAppName, "An error occured in " & where & ".  " & InetGetErrorString(error) & "  Error = " & :ObjectToString(error));
+end
+
+// ---- string @3359 ----
+if not kDebugOn then
+    begin
+        RemoveSlot(thisView, 'DebugFSM);
+        RemoveSlot(thisView, 'TraceFSM);
+    end;
+call kUnitFSMCleanUpFunc with (thisView, UNIT_InetProtos, 'protoFSM);
+
+
+// ---- string @3787 ----
+//  Newton Developer Technical Support Sample Code
+//  ThumbFSM - An NTK Finite State Machine Implementation
+//  by Jim Schram, Newton Developer Technical Support
+//  Copyright ©1996 Apple Computer, Inc.  All rights reserved.
+//  
+//  You may incorporate this sample code into your applications without
+//  restriction.  This sample code has been provided "AS IS" and the
+//  responsibility for its operation is 100% yours.  You are not
+//  permitted to modify and redistribute the source as "DTS Sample Code."
+//  If you are going to re-distribute the source, we require that you
+//  make it clear in the source that the code was descended from
+//  Apple-provided sample code, but that you've made changes.
+
+
+// ---- string @5311 ----
+unitFSM
+
+// ---- string @5411 ----
+unitState
+
+// ---- string @5499 ----
+unitEvent
+
+// ---- string @5547 ----
+func()
+begin
+    fsm.fAbort := nil;
+    fsm.fEndpoint := nil;
+    fsm.fThumbEndpointFSM := nil;
+    
+    fsm.fRemoteIPAddress := nil;
+    fsm.fRemotePortNumber := 79;            // 79 = finger port
+    
+    fsm.fConnectionSlipView := nil;
+    fsm.fGrabLinkReceiver := nil;
+    fsm.fReleaseLinkReceiver := nil;
+    fsm.fDNSReceiver := nil;
+    
+    fsm.fRemoteHostName:= "";
+    fsm.fFingerRequest := "";
+    fsm.fFingerResponse := "";
+
+    fsm.fLinkID := nil;
+    fsm.fLinkStatusView := nil;
+end
+
+// ---- string @6433 ----
+'Create
+
+// ---- string @6466 ----
+Create
+
+// ---- string @6537 ----
+unitEvent
+
+// ---- string @6575 ----
+func(hostStr, fingerStr)
+begin
+    // Validate parameters
+    if StrFilled(hostStr)
+    and StrFilled(fingerStr) then
+        begin
+            fRemoteHostName:= Clone(hostStr);
+            fFingerRequest := Clone(fingerStr);
+            :DoEvent('OpenConnectionSlip, nil);
+        end;
+    else
+        :DoEvent('Abort, nil);
+end
+
+// ---- string @7147 ----
+'Finger
+
+// ---- string @7211 ----
+'OpenConnectionSlip
+
+// ---- string @7269 ----
+Finger
+
+// ---- string @7323 ----
+'Genesis
+
+// ---- string @7397 ----
+Genesis
+
+// ---- string @7449 ----
+unitState
+
+// ---- string @7556 ----
+unitEvent
+
+// ---- string @7600 ----
+'OpenConnectionSlip
+
+// ---- string @7654 ----
+func()
+begin
+    fConnectionSlipView := InetOpenConnectionSlip(fLinkID, self, 'MConnectionSlipCallback);
+end
+
+// ---- string @7884 ----
+func(what)
+begin
+    if what = 'Connect then
+        :DoEvent('OpenConnectionConnect, nil);
+    else
+        :DoEvent('OpenConnectionClose, nil);
+end
+
+// ---- string @8156 ----
+Open Connection Slip
+
+// ---- string @8234 ----
+unitEvent
+
+// ---- string @8278 ----
+'OpenConnectionConnect
+
+// ---- string @8338 ----
+func()
+begin
+    :DoEvent('OpenLink, nil);
+end
+
+// ---- string @8440 ----
+'OpenLink
+
+// ---- string @8468 ----
+Open Connection Connect
+
+// ---- string @8552 ----
+unitEvent
+
+// ---- string @8596 ----
+'OpenConnectionClose
+
+// ---- string @8652 ----
+func()
+begin
+    :DoEvent('CleanUp, nil);
+end
+
+// ---- string @8752 ----
+'CleanUp
+
+// ---- string @8778 ----
+Open Connection Close
+
+// ---- string @8858 ----
+unitEvent
+
+// ---- string @8902 ----
+'Abort
+
+// ---- string @8940 ----
+func()
+begin
+    :DoEvent('CleanUp, nil);
+end
+
+// ---- string @9050 ----
+'CleanUp
+
+// ---- string @9124 ----
+unitEvent
+
+// ---- string @9168 ----
+'Cancel
+
+// ---- string @9198 ----
+func()
+begin
+    fAbort := true;
+    
+    if fConnectionSlipView then
+        fConnectionSlipView:Close();
+    
+    :DoEvent('CleanUp, nil);
+end
+
+// ---- string @9468 ----
+Cancel
+
+// ---- string @9590 ----
+unitState
+
+// ---- string @9712 ----
+unitEvent
+
+// ---- string @9770 ----
+func()
+begin
+    InetGrabLinkVerbose(fLinkID, fGrabLinkReceiver := self, 'MGrabLinkCallback);
+end
+
+// ---- string @9978 ----
+func(linkID, statusFrame, error)
+begin
+    fLinkID := linkID;      // make sure it's set...
+    
+    if error then
+        :DoEvent('OpenLinkFailure, [error]);
+    else if statusFrame.linkStatus = 'Connected then
+        :DoEvent('OpenLinkSuccess, nil);
+end
+
+// ---- string @10456 ----
+func(linkID, newStatus, error)
+begin
+    if error then
+        :DoEvent('CancelLinkFailure, [error]);
+    else
+        :DoEvent('CancelLinkSuccess, nil);
+end
+
+// ---- string @10744 ----
+Open Link
+
+// ---- string @10800 ----
+unitEvent
+
+// ---- string @10844 ----
+'GetAddress
+
+// ---- string @10882 ----
+'OpenLinkSuccess
+
+// ---- string @10930 ----
+func()
+begin
+    fGrabLinkReceiver := nil;
+    
+    if fAbort then
+        return :DoEvent('Abort, nil);
+    
+    :DoEvent('GetAddress, nil);
+end
+
+// ---- string @11188 ----
+Open Link Success
+
+// ---- string @11260 ----
+unitEvent
+
+// ---- string @11318 ----
+'OpenLinkFailure
+
+// ---- string @11366 ----
+func(error)
+begin
+    fGrabLinkReceiver := nil;
+    
+    :MNotifyError("Open Link", error);
+
+    :DoEvent('CleanUp, nil);
+end
+
+// ---- string @11602 ----
+Open Link Failure
+
+// ---- string @11672 ----
+unitEvent
+
+// ---- string @11734 ----
+func()
+begin
+    fAbort := true;
+    
+    if fGrabLinkReceiver then
+        InetCancelLink(fLinkID, fGrabLinkReceiver, 'MCancelLinkCallback);
+end
+
+// ---- string @12036 ----
+unitEvent
+
+// ---- string @12080 ----
+'CancelLinkSuccess
+
+// ---- string @12126 ----
+Cancel Link Success
+
+// ---- string @12200 ----
+unitEvent
+
+// ---- string @12244 ----
+'CancelLinkFailure
+
+// ---- string @12296 ----
+func(error)
+begin
+    :MNotifyError("Cancel Open Link", error);
+end
+
+// ---- string @12434 ----
+Cancel Link Failure
+
+// ---- string @12586 ----
+unitState
+
+// ---- string @12709 ----
+unitEvent
+
+// ---- string @12775 ----
+func()
+begin
+    if fAbort then
+        return :DoEvent('GetAddressFailure, [-16005]);
+    
+    // open a status slip
+    fLinkStatusView := InetDisplayStatus(fLinkID, nil,  {   appSymbol:  kAppSymbol,
+                                                                                    statusText: "Looking up host", 
+                                                                                    titleText:      fRemoteHostName }   );
+    
+    DNSGetAddressFromName(fRemoteHostName, fDNSReceiver := self, 'MGetAddressCallback);
+end
+
+// ---- string @13549 ----
+func(results, error)
+begin
+    if error
+    or not results
+    or Length(results) < 1 then
+        return :DoEvent('GetAddressFailure, [error]);
+    
+    :DoEvent('GetAddressSuccess, [results]);
+end
+
+// ---- string @13919 ----
+func()
+begin
+    // this space for rent
+end
+
+// ---- string @14009 ----
+Get Address
+
+// ---- string @14069 ----
+unitEvent
+
+// ---- string @14113 ----
+'ConnectEndpoint
+
+// ---- string @14161 ----
+'GetAddressSuccess
+
+// ---- string @14217 ----
+func(results)
+begin
+    fDNSReceiver := nil;
+    
+    fRemoteIPAddress := results[0].resultIPAddress;
+    
+    if fAbort then
+        return :DoEvent('Abort, nil);
+    
+    :DoEvent('ConnectEndpoint, nil);
+end
+
+// ---- string @14591 ----
+Get Address Success
+
+// ---- string @14667 ----
+unitEvent
+
+// ---- string @14711 ----
+'CloseLink
+
+// ---- string @14747 ----
+'GetAddressFailure
+
+// ---- string @14799 ----
+func(error)
+begin
+    fDNSReceiver := nil;
+    
+    :MNotifyError("Get DNS Address", error);
+    
+    :DoEvent('CloseLink, nil);
+end
+
+// ---- string @15043 ----
+Get Address Failure
+
+// ---- string @15119 ----
+unitEvent
+
+// ---- string @15163 ----
+'Abort
+
+// ---- string @15201 ----
+func()
+begin
+    :DoEvent('CloseLink, nil);
+end
+
+// ---- string @15315 ----
+'CloseLink
+
+// ---- string @15395 ----
+unitEvent
+
+// ---- string @15453 ----
+func()
+begin
+    fAbort := true;
+    
+    if fDNSReceiver then
+        DNSCancelRequests(fDNSReceiver, 'MCancelDNSCallback);
+end
+
+// ---- string @15805 ----
+unitState
+
+// ---- string @15905 ----
+unitEvent
+
+// ---- string @15953 ----
+func()
+begin
+    if fAbort then
+        return :DoEvent('ConnectEndpointFailure, [-16005]);
+    
+    InetDisplayStatus(fLinkID, fLinkStatusView, {   statusText: "Connecting", 
+                                                                            titleText:      "Host address " & InetIPAddressToString(fRemoteIPAddress)   }   );
+    
+    fThumbEndpointFSM := GetLayout("ThumbEndpointFSM"):InstantiateAndPerform(fsm, 'Create, nil);
+    fThumbEndpointFSM:DoEvent('Connect, [self, 'MConnectCallback, fLinkID, fRemoteIPAddress, fRemotePortNumber]);
+end
+
+// ---- string @16905 ----
+'ConnectEndpoint
+
+// ---- string @16967 ----
+func(status, error)
+begin
+    if error then
+        begin
+            :MNotifyError("Connect Endpoint FSM", error);
+            :DoEvent('ConnectEndpointFailure, [error]);
+        end;
+    else if status = 'Connected then
+        :DoEvent('ConnectEndpointSuccess, nil);
+end
+
+// ---- string @17449 ----
+Connect Endpoint
+
+// ---- string @17519 ----
+unitEvent
+
+// ---- string @17563 ----
+func()
+begin
+    fEndpoint := fThumbEndpointFSM:GetEndpoint();
+    :DoEvent('Send, nil);
+end
+
+// ---- string @17761 ----
+'SendFingerRequest
+
+// ---- string @17823 ----
+'ConnectEndpointSuccess
+
+// ---- string @17883 ----
+Connect Endpoint Success
+
+// ---- string @17969 ----
+unitEvent
+
+// ---- string @18013 ----
+func(error)
+begin
+    :DoEvent('CloseLink, nil);
+end
+
+// ---- string @18137 ----
+'CloseLink
+
+// ---- string @18183 ----
+'ConnectEndpointFailure
+
+// ---- string @18243 ----
+Connect Endpoint Failure
+
+// ---- string @18329 ----
+unitEvent
+
+// ---- string @18367 ----
+'Abort
+
+// ---- string @18405 ----
+func()
+begin
+    :DoEvent('CloseLink, nil);
+end
+
+// ---- string @18519 ----
+'CloseLink
+
+// ---- string @18599 ----
+unitEvent
+
+// ---- string @18643 ----
+'Cancel
+
+// ---- string @18683 ----
+func()
+begin
+    fAbort := true;
+    
+    if fThumbEndpointFSM then
+        fThumbEndpointFSM:DoEvent('Cancel, nil);
+end
+
+// ---- string @18913 ----
+Cancel
+
+// ---- string @18943 ----
+'ConnectEndpoint
+
+// ---- string @19043 ----
+Connect Endpoint
+
+// ---- string @19113 ----
+unitState
+
+// ---- string @19157 ----
+'SendFingerRequest
+
+// ---- string @19276 ----
+unitEvent
+
+// ---- string @19324 ----
+func()
+begin
+    if fAbort then
+        return :DoEvent('ReceiveFailure, [-16005]);
+    
+    InetDisplayStatus(fLinkID, fLinkStatusView, {   statusText: "Fingering", 
+                                                                            titleText:      "Looking up \"" & fFingerRequest & "\" at " & fRemoteHostName,  }   );
+    
+    fEndPoint:SetInputSpec({    _proto:     fInputSpec,
+                                            _parent:    fsm,    });
+    fEndPoint:Output(fFingerRequest, nil, { _proto:     fCompletionSpec,
+                                                                _parent:    fsm,    });
+end
+
+// ---- string @20232 ----
+{   async:                  true,
+    reqTimeout:         kNoTimeout,
+    form:                   'string,
+    completionScript:   func(ep, options, result)
+                                begin
+                                    if result then
+                                        :DoEvent('SendFailure, [result]);
+                                    else
+                                        :DoEvent('SendTerminator, nil);
+                                end,    }
+
+// ---- string @20778 ----
+{   async:                  true,
+    reqTimeout:         30000,      // timeout in 30 seconds
+    discardAfter:       2048,
+    form:                   'string,
+    filter:                 {   sevenBit:       true,
+                                    byteProxy:  [
+                                                            {   byte:   unicodeLF,      proxy:  nil,    },
+                                                        ],
+                                },
+    termination:            {   endSequence:    unicodeCR,
+                                },
+    inputScript:            func(ep, data, terminator, options)
+                                begin
+                                    if kDebugOn then PlaySoundSync(ROM_Click);
+                                    if StrFilled(data) then
+                                        fFingerResponse := fFingerResponse & data;  // parent of this inputSpec is the fsm frame
+                                end,
+    completionScript:   func(ep, options, result)
+                                begin
+                                    if kDebugOn then PlaySoundSync(ROM_FunBeep);
+                                    :DoEvent('ReceiveFailure, [result]);
+                                end,    }
+
+// ---- string @22296 ----
+unitEvent
+
+// ---- string @22344 ----
+func()
+begin
+    fEndPoint:Output(unicodeCR & unicodeLF, nil, {  _proto:     fCompletionSpec,
+                                                                            _parent:    fsm,    });
+end
+
+// ---- string @22614 ----
+'SendTerminator
+
+// ---- string @22664 ----
+{   async:                  true,
+    reqTimeout:         kNoTimeout,
+    form:                   'string,
+    completionScript:   func(ep, options, result)
+                                begin
+                                    if result then
+                                        :DoEvent('SendFailure, [result]);
+                                end,    }
+
+// ---- string @23088 ----
+Send Terminator
+
+// ---- string @23154 ----
+unitEvent
+
+// ---- string @23198 ----
+func(error)
+begin
+    :MNotifyError("Send Finger Request", error);
+    :DoEvent('Cancel, nil);
+end
+
+// ---- string @23398 ----
+'SendFailure
+
+// ---- string @23432 ----
+Send Failure
+
+// ---- string @23492 ----
+unitEvent
+
+// ---- string @23536 ----
+'ReceiveFailure
+
+// ---- string @23586 ----
+func(error)
+begin
+    if error <> -16005  // user canceled
+    and StrFilled(fFingerResponse) then
+        :MShowFingerResults(fFingerResponse);
+    
+    // NOTE:  The finger protocol specifies the connection will be torn down
+    // after the last byte of data has been sent.  NIE detects this, causing the
+    // inputSpec's completionSpec to be called accordingly (that's how we know
+    // there is no more finger text to be displayed).
+    if error <> -16009 then     // Endpoint disconnected
+        :MNotifyError("Receive Finger Request", error);
+    
+    :DoEvent('Cancel, nil);
+end
+
+// ---- string @24684 ----
+Receive Failure
+
+// ---- string @24752 ----
+unitEvent
+
+// ---- string @24814 ----
+func()
+begin
+    fAbort := true;
+    
+    try
+        fEndPoint:Cancel(nil);
+    onexception |evt.ex.comm| do
+        nil;
+
+    :DoEvent('DisconnectEndpoint, nil);
+end
+
+// ---- string @25110 ----
+'DisconnectEndpoint
+
+// ---- string @25226 ----
+Send Finger Request
+
+// ---- string @25302 ----
+unitState
+
+// ---- string @25405 ----
+unitEvent
+
+// ---- string @25449 ----
+'DisconnectEndpoint
+
+// ---- string @25517 ----
+func()
+begin
+    InetDisplayStatus(fLinkID, fLinkStatusView, {   statusText: "Disconnecting", 
+                                                                            titleText:      "Please wait...",   }   );
+    
+    fThumbEndpointFSM:DoEvent('Disconnect, [self, 'MDisconnectCallback]);
+end
+
+// ---- string @25987 ----
+func(status, error)
+begin
+    if error then
+        begin
+            :MNotifyError("Disconnect Endpoint FSM", error);
+            :DoEvent('DisconnectEndpointFailure, [error]);
+        end;
+    else if status = 'disconnected then
+        :DoEvent('DisconnectEndpointSuccess, nil);
+end
+
+// ---- string @26493 ----
+Disconnect Endpoint
+
+// ---- string @26569 ----
+unitEvent
+
+// ---- string @26613 ----
+func()
+begin
+    :DoEvent('CloseLink, nil);
+end
+
+// ---- string @26727 ----
+'CloseLink
+
+// ---- string @26773 ----
+'DisconnectEndpointSuccess
+
+// ---- string @26839 ----
+Disconnect Endpoint Success
+
+// ---- string @26931 ----
+unitEvent
+
+// ---- string @26975 ----
+func(error)
+begin
+    :DoEvent('CloseLink, nil);
+end
+
+// ---- string @27099 ----
+'CloseLink
+
+// ---- string @27145 ----
+'DisconnectEndpointFailure
+
+// ---- string @27211 ----
+Disconnect Endpoint Failure
+
+// ---- string @27301 ----
+unitEvent
+
+// ---- string @27345 ----
+'Cancel
+
+// ---- string @27385 ----
+func()
+begin
+    if fThumbEndpointFSM then
+        fThumbEndpointFSM:DoEvent('Cancel, nil);
+end
+
+// ---- string @27577 ----
+Cancel
+
+// ---- string @27607 ----
+'DisconnectEndpoint
+
+// ---- string @27713 ----
+Disconnect Endpoint
+
+// ---- string @27789 ----
+unitState
+
+// ---- string @27895 ----
+unitEvent
+
+// ---- string @27961 ----
+func()
+begin
+    if fThumbEndpointFSM then
+        fThumbEndpointFSM := fThumbEndpointFSM:Release();
+    
+    // close the status slip if it's open
+    if fLinkStatusView then
+        fLinkStatusView := InetDisplayStatus(fLinkID, fLinkStatusView, nil);
+    
+    InetReleaseLinkVerbose(fLinkID, fReleaseLinkReceiver := self, 'MReleaseLinkCallback);
+end
+
+// ---- string @28623 ----
+func(linkID, newStatus, error)
+begin
+    if error then
+        :DoEvent('CloseLinkFailure, [error]);
+    else
+        :DoEvent('CloseLinkSuccess, nil);
+end
+
+// ---- string @28917 ----
+func(linkID, newStatus, error)
+begin
+    if error then
+        :DoEvent('CancelLinkFailure, [error]);
+    else
+        :DoEvent('CancelLinkSuccess, nil);
+end
+
+// ---- string @29215 ----
+Close Link
+
+// ---- string @29273 ----
+unitEvent
+
+// ---- string @29331 ----
+'CloseLinkSuccess
+
+// ---- string @29381 ----
+func()
+begin
+    fReleaseLinkReceiver := nil;
+    
+    :DoEvent('CleanUp, nil);
+end
+
+// ---- string @29539 ----
+Close Link Success
+
+// ---- string @29613 ----
+unitEvent
+
+// ---- string @29671 ----
+'CloseLinkFailure
+
+// ---- string @29721 ----
+func(error)
+begin
+    fReleaseLinkReceiver := nil;
+    
+    :MNotifyError("Close Link", error);
+    
+    :DoEvent('CleanUp, nil);
+end
+
+// ---- string @29967 ----
+Close Link Failure
+
+// ---- string @30039 ----
+unitEvent
+
+// ---- string @30101 ----
+func()
+begin
+    fAbort := true;
+    
+    if fReleaseLinkReceiver then
+        InetCancelLink(fLinkID, fReleaseLinkReceiver, 'MCancelLinkCallback);
+end
+
+// ---- string @30415 ----
+unitEvent
+
+// ---- string @30509 ----
+unitEvent
+
+// ---- string @30571 ----
+func(error)
+begin
+    :MNotifyError("Cancel Close Link", error);
+end
+
+// ---- string @30831 ----
+unitState
+
+// ---- string @30929 ----
+unitEvent
+
+// ---- string @30977 ----
+func()
+begin
+    if fLinkStatusView then
+        fLinkStatusView := InetDisplayStatus(fLinkID, fLinkStatusView, nil);
+    fLinkID := nil;
+    
+    fFingerResponse := nil;
+    fFingerRequest := nil;
+    fRemoteHostName:= nil;
+    
+    fDNSReceiver := nil;
+    fReleaseLinkReceiver := nil;
+    fGrabLinkReceiver := nil;
+    fConnectionSlipView := nil;
+    
+    fRemoteIPAddress := nil;
+    
+    fThumbEndpointFSM := nil;
+    fEndpoint := nil;
+    fAbort := nil;
+end
+
+// ---- string @31827 ----
+Clean Up
+
+// ---- string @31969 ----
+func(when, state, event, params)
+begin
+    local s :=  "FSM = " & :ObjectToString(declareSelf)
+                    & "\nWhen = " & :ObjectToString(when)
+                    & "\nState = " & :ObjectToString(state)
+                    & "\nEvent = " & :ObjectToString(event)
+                    & "\nParams = " & :ObjectToString(params);
+    
+    :MTrace(s);
+    print(SubstituteChars(s, "\n", "\t"));
+end
+
+// ---- string @32655 ----
+'ThumbFSM
+
+// ---- string @32693 ----
+Thumb FSM

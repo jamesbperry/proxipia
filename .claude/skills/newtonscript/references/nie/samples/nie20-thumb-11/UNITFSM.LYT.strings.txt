@@ -1,0 +1,167 @@
+// Text strings (slot values, mostly NewtonScript source) extracted from the NTK layout file UNITFSM.LYT
+// (NSOF binary; UTF-16BE string runs dumped in file order, slot names omitted). Not a complete project dump.
+
+// ---- string @195 ----
+unitFSM
+
+// ---- string @381 ----
+//  NTK voodoo magic stuff
+DefGlobalFn('ImpureUnitReference, ConstantFunctions.UnitReference);
+KnownGlobalFunctions.ImpureUnitReference := 2;
+
+
+//  Unit library which contains our FSM engines
+constant UNIT_InetProtos := '|Inet Protos:NIE|;
+DeclareUnit(    UNIT_InetProtos,
+                    1,
+                    0,
+                    {   protoFSM:                                                           0,
+                        protoEndpointFSM:                                           1,
+                        iconLargeBitmap:                                                2,
+                        iconSmallBitmap:                                                3,
+                    }   );
+
+
+//  kUnitFSMCleanUpFunc - compile time only
+//  
+//  Function to call in the afterScript of your FSM layout.
+//  Converts NTK layout data structures into "pure" FSM data structures used by unitFSM.
+//  
+//  Example:
+//  
+//  <compile time - afterScript of a FSM layout>
+//  call kUnitFSMCleanUpFunc with (thisView, UNIT_InetProtos, 'protoFSM);   // let's assume the filename of this layout is "myFSM.t"
+//  
+//  <run time>
+//  fsm := GetLayout("myFSM.t"):InstantiateAndPerform(base, 'Create, nil);  // instantiates the fsm, sets its _parent slot to base, and immediately executes the Create event passing it no parameters
+//  
+kUnitFSMCleanUpFunc := func(fsmFrame, fsmUnit, fsmProto)
+begin
+    local fsmSymbol, stateSymbol, eventSymbol, hasGenesisState;
+    
+    RemoveSlot(fsmFrame, 'viewBounds);
+    RemoveSlot(fsmFrame, 'viewJustify);
+    if fsmProto then
+        if IsMagicPtr(fsmProto) then
+            fsmFrame._proto := fsmProto;
+        else if IsSymbol(fsmProto) then
+            fsmFrame._proto := ImpureUnitReference(fsmUnit, fsmProto);
+        else
+            fsmFrame._proto := fsmProto;
+    
+    fsmFrame.fsm_private_states := {    };
+    
+    if not fsmSymbol := GetSlot(fsmFrame, 'declareSelf) then
+        Throw('|evt.ex.msg|, "A unitFSM implementation is unnamed (you forgot the declareSelf slot).");
+    
+    if HasSlot(fsmFrame, 'stepChildren) then
+        foreach stateFrame in fsmFrame.stepChildren do
+            begin
+                RemoveSlot(stateFrame, '_proto);
+                RemoveSlot(stateFrame, 'viewBounds);
+                RemoveSlot(stateFrame, 'viewJustify);
+                
+                if not stateSymbol := GetSlot(stateFrame, 'declareSelf) then
+                    Throw('|evt.ex.msg|, "A unitState in the '|" & fsmSymbol & "| unitFSM implementation is unnamed (you forgot the declareSelf slot).");
+                
+                if fsmFrame.fsm_private_states.(stateSymbol) then
+                    Throw('|evt.ex.msg|, "The '|" & stateSymbol & "| unitState in the '|" & fsmSymbol & "| unitFSM implementation already exists (duplicate declareSelf slot value).");
+                else
+                    fsmFrame.fsm_private_states.(stateSymbol) := stateFrame;
+                
+                if HasSlot(stateFrame, 'stepChildren) then
+                    foreach eventFrame in stateFrame.stepChildren do
+                        begin
+                            RemoveSlot(eventFrame, '_proto);
+                            RemoveSlot(eventFrame, 'viewBounds);
+                            RemoveSlot(eventFrame, 'viewJustify);
+                            
+                            if not eventSymbol := GetSlot(eventFrame, 'declareSelf) then
+                                Throw('|evt.ex.msg|, "A unitEvent in the '|" & stateSymbol & "| unitState of the '|" & fsmSymbol & "| unitFSM implementation is unnamed (you forgot the declareSelf slot).");
+                            
+                            if stateFrame.(eventSymbol) then
+                                Throw('|evt.ex.msg|, "The '|" & eventSymbol & "| unitEvent in the '|" & stateSymbol & "| unitState in the '|" & fsmSymbol & "| unitFSM implementation already exists (duplicate declareSelf slot value).");
+                            else
+                                stateFrame.(eventSymbol) := eventFrame;
+                            
+                            RemoveSlot(eventFrame, 'declareSelf);
+                        end;
+                
+                RemoveSlot(stateFrame, 'declareSelf);
+                RemoveSlot(stateFrame, 'stepChildren);
+                
+                hasGenesisState := hasGenesisState or stateSymbol = 'Genesis;
+            end;
+    
+    if not IsMagicPtr(fsmProto)
+    and fsmProto = 'protoFSM
+    and not hasGenesisState then
+        Throw('|evt.ex.msg|, "The '|" & fsmSymbol & "| unitFSM implementation is missing the required '|Genesis| state.");
+    
+    RemoveSlot(fsmFrame, 'stepChildren);
+    
+//  print(fsmFrame);
+    nil;
+end;
+
+
+//  kUnitFSMBuildTemplateFunc - compile time only
+//  
+//  Function to call at compile time to create a FSM from a text file definition or other non-layout source.
+//  Performs basic sanity checking, constructs a unitFSM user template, and returns it.
+//  
+//  <compile time - in a project data file or beforeScript, after the unitFSM file has been compiled>
+//  DefineGlobalConstant(
+//      'kMyFSMTemplate,
+//      call kUnitFSMBuildTemplateFunc with (   'myFSM,                         // symbol = required: name of this FSM
+//                                                                  nil,                                    // string or frame or nil = optional: name of context file to load, or actual context frame, or nil for no context (RARE)
+//                                                                  Home & "myFSM.f",           // string or frame = required: name of frame definition file to load, or actual frame definition
+//                                                                  UNIT_InetProtos,                // symbol or nil = required: name of unit library, or nil if fsmProto parameter is an actual engine reference
+//                                                                  'protoFSM                           // symbol or frame = required: symbol of engine within fsmUnit library, or actual reference to a FSM engine
+//                                                              )
+//  );
+//  
+//  <run time>
+//  fsm := kMyFSMTemplate:Instantiate();
+//  
+kUnitFSMBuildTemplateFunc := func(fsmSymbol, fsmContext, fsmDefinition, fsmUnit, fsmProto)
+begin
+    if not IsSymbol(fsmSymbol) then
+        Throw('|evt.ex.msg|, "A unitFSM implementation is unnamed (kUnitFSMBuildTemplateFunc requires the fsmSymbol parameter).");
+    
+    local fsmFrame :=   if IsInstance(fsmContext, 'string) then
+                                    Load(fsmContext)
+                                else if IsInstance(fsmContext, 'frame) then
+                                    fsmContext
+                                else
+                                    { };
+    if IsInstance(fsmFrame, 'frame) then
+        fsmFrame.declareSelf := fsmSymbol;
+    else
+        Throw('|evt.ex.msg|, "The '|" & fsmSymbol & "| unitFSM fsmContext is invalid.");
+    
+    local definitionFrame :=    if IsInstance(fsmDefinition, 'string) then
+                                            Load(fsmDefinition)
+                                        else
+                                            fsmDefinition;
+    if IsInstance(definitionFrame, 'frame) then
+        fsmFrame.fsm_private_states := definitionFrame;
+    else
+        Throw('|evt.ex.msg|, "The '|" & fsmSymbol & "| unitFSM fsmDefinition is invalid.");
+    
+    if fsmProto then
+        if IsMagicPtr(fsmProto) then
+            fsmFrame._proto := fsmProto;
+        else if IsSymbol(fsmProto) then
+            fsmFrame._proto := ImpureUnitReference(fsmUnit, fsmProto);
+        else
+            fsmFrame._proto := fsmProto;
+    else
+        Throw('|evt.ex.msg|, "The '|" & fsmSymbol & "| unitFSM fsmProto is invalid.");
+    
+//  print(fsmFrame);
+    fsmFrame;
+end;
+
+// ---- string @12799 ----
+// call kUnitFSMCleanUpFunc with (thisView, UNIT_InetProtos, 'protoFSM);

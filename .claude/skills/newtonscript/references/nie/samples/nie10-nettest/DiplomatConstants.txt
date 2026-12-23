@@ -1,0 +1,92 @@
+
+
+constant kLinkControllerSym := 'linkControl;
+constant kDiplomatSymbol := 'diplomat;
+
+
+//Link status constants as defined in InetToolOptions.h
+constant kLinkClosed := 0;
+constant kLinkOpen := 1;
+constant kLinkConnected := 2;
+DefConst('kLinkStatusValues,[kLinkClosed, kLinkOpen,kLinkConnected]);
+
+
+DefConst('kLinkStateStrings,
+[
+    "Link Closed",
+    "Link Opened",
+    "Link Connected",
+    "Link Idle",
+]);
+
+//Link control actions as defined in InetToolOptions.h
+constant kOpenLink := 1;
+constant kCloseLink := 2;
+constant kConnectLink := 3;
+constant kMarkAsConnectedLink := 4; //# should be removed
+constant kOpenAsConnectedLink := 4;
+constant kDisconnectLink := 5;
+constant kStatusLink := 6;
+
+
+DefConst('kPhysicalLayerTypes,
+[
+'modem,
+'serial,
+]);
+    
+DefConst('kPhysicalLayerStrings,
+[
+"Modem",
+"Serial",
+]);
+
+
+constant kSLIP := 1;
+constant kPPP := 2;
+
+DefConst('kLinkProtocolTypes,
+[
+kSLIP,
+kPPP,
+]);
+
+DefConst('kLinkProtocolStrings,
+[
+"SLIP",
+"PPP",
+]);
+
+//diplomat err range: -60500 to -60999
+constant kDiplomatErrBase :=  -60500;
+DefConst('kDiplomatErrNoSuchLinkID,kDiplomatErrBase - 1);
+DefConst('kDiplomatErrBadTargetServiceOpt,kDiplomatErrBase  - 2);
+DefConst('kDiplomatErrNoUnderlyingTool,kDiplomatErrBase - 3);
+DefConst('kDiplomatErrOpenLinkFailed, kDiplomatErrBase - 4);
+DefConst('kDiplomatErrConnectLinkFailed, kDiplomatErrBase -5);
+
+DefConst('kDiplomatExDataBadLinkID,{
+    error: kDiplomatErrNoSuchLinkID
+});
+
+constant kInetIcon := ROM_phoneBitmap;
+
+DefConst('kInetLinkStatusStrings, {
+    Idle:   "Disconnected",
+    Initializing:   "Initializing",
+    Connecting:     "Connecting",
+    login:          "Logging in",
+    Connected:      "Connected",
+});
+
+DefConst('kInetInfoStrings, {
+    none:               "",
+    dialing:            "Dialing: ^0",
+    scriptWaiting: "Waiting for: ^0",
+    scriptSending: "Sending: ^0",
+    localAddress:   "Waiting for local Address",
+    remoteAddress:  "Waiting for remote Address",
+    buildStack:     "Initializing INet",
+});
+
+    

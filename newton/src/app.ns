@@ -1,0 +1,1759 @@
+// Proxipia for Newton: a browser for the Proxipia proxy's Newton port.
+// Einstein Toolkit format. build.sh puts logic.ns in front of this file.
+//
+// The proxy does the hard part. This app sends one text line per request and gets back a
+// byte count as eight digits, then that many bytes of Newton Streamed Object Format.
+
+kAppName := "Proxipia:TRH";
+kAppSymbol := '|Proxipia:TRH|;
+kAppLabel := "Proxipia";
+
+// kAppSymbol is a build-time variable and does not exist on the Newton,
+// so code that runs there uses this constant instead.
+constant kPrefsSymbol := '|Proxipia:TRH|;
+constant kDefaultHome := "https://en.wikipedia.org/wiki/Apple_Newton";
+constant kDefaultHost := "127.0.0.1";   // Einstein reaches the Mac it runs on at this address
+constant kDefaultPort := 8081;
+constant kHeaderBytes := 8;
+constant kHelloBytes := 56;          // the proxy's answer to hello: 16 hex digits and a 40-digit tag
+constant kChunkBytes := 2048;
+constant kMaxReplyBytes := 400000;
+constant kHistoryLimit := 30;
+constant kPageMargin := 4;
+constant kMaxPictureHeight := 360;   // the tallest picture the proxy sends (Images.kt)
+// vfFrameBlack + vfPen(1) + vfInset(1). vfPen and vfInset are build-time functions, so
+// code that runs on the Newton cannot call them.
+constant kCellFormat := 65872;
+constant kWideColumn := 64;          // a column's width in a table too wide for the screen
+constant kFitColumns := 5;           // tables with more columns than this are wider than the screen
+constant kMaxFavorites := 10;
+constant kAddressFont := 9218;       // simpleFont9: family 2 + 9 * 1024
+constant kLogLinesShown := 26;
+constant kCreepMillis := 700;        // how often the waiting bar creeps forward
+constant kSentPercent := 60;         // the bar when the request has been sent
+constant kReplyPercent := 88;        // the bar when the reply starts to arrive
+constant kMaxParts := 3;             // parts of a long page kept on screen in scroll mode
+
+newt.theForm := {
+	_proto: protoApp,
+	title: "Proxipia",
+	viewJustify: vjParentLeftH + vjParentTopV,
+	viewBounds: {left: 0, top: 0, right: 320, bottom: 434},
+
+	logic: ProxLogic,
+	// The mascot, and the two patterns that dim the page: drawn in erase mode, the black
+	// dots of a pattern turn what is under them white (a quarter of the dots, and half).
+	mascot: ProxMascot,
+	dimLight: MakeBinaryFromHex("AA005500AA005500", 'pattern),
+	dimHeavy: MakeBinaryFromHex("AA55AA55AA55AA55", 'pattern),
+
+	fPrefs: nil,        // the preferences soup entry
+	fPage: nil,         // the last page frame: title, url, part, parts, edit
+	fParts: nil,        // the parts on screen, in order: {part, blocks, top}
+	fPageHeight: 0,
+	fPageWidth: 0,      // wider than the page view when a wide table is on screen
+	fAddress: "",       // what the address bar stands for: an address or search words
+	fShown: nil,        // the address bar's {secure, text}
+	fPagerShown: true,  // whether the < and > buttons are showing
+	fHistory: nil,
+	fBusy: nil,
+	fRestTries: 0,      // times the rest of a page has been asked for after its opening
+	fDimNext: nil,      // 'full when the next page load comes from the address editor
+	fDimmed: nil,       // true while the page is drawn dimmed, waiting for another
+	fMascotUp: nil,     // true while the mascot and its bar are on screen
+	fProgress: 0,       // how far the bar has got, out of 100
+	fRequest: nil,      // {verb, number, text, line, mode, target}; mode is nil for a new
+	                    // page, 'append or 'prepend for another part, 'picture for a picture
+	fLinkID: nil,
+	fEndpoint: nil,
+	fData: nil,         // the reply being received
+	fTotal: 0,
+	fOffset: 0,
+	fSlip: nil,         // the open preferences or log slip
+	fStage: "",         // how far the method run by Run has got, for its error report
+	fNonce: nil,        // this request's random value, when a key is set
+	fAuthLine: nil,     // the request with its proof of the key in front
+	fLog: nil,          // what happened during the last request, one string per line
+
+	ViewSetupFormScript: func()
+	begin
+		local b := GetAppParams();
+		self.viewBounds := {left: b.appAreaLeft, top: b.appAreaTop,
+			right: b.appAreaLeft + b.appAreaWidth, bottom: b.appAreaTop + b.appAreaHeight};
+		self.fPrefs := GetAppPrefs(kPrefsSymbol,
+			{host: kDefaultHost, port: kDefaultPort, fontSize: 10, home: kDefaultHome});
+		// Preferences saved by an earlier version have no home page yet.
+		if not HasSlot(fPrefs, 'home) then fPrefs.home := kDefaultHome;
+		if not HasSlot(fPrefs, 'scroll) then fPrefs.scroll := true;
+		if not HasSlot(fPrefs, 'key) then fPrefs.key := "";
+		if not HasSlot(fPrefs, 'gamma) then fPrefs.gamma := 15;
+		if not HasSlot(fPrefs, 'drag) then fPrefs.drag := true;
+		if not HasSlot(fPrefs, 'favorites) then fPrefs.favorites := [];
+		self.fAddress := "";
+		self.fShown := {secure: nil, text: ""};
+		self.fParts := [];
+		self.fPagerShown := true;
+		self.fHistory := [];
+		self.fLog := [];
+		self.fBusy := nil;
+		self.fLinkID := nil;
+		self.fEndpoint := nil;
+		self.fPage := nil;
+	end,
+
+	// Opens the home page, once the views exist.
+	ViewSetupDoneScript: func()
+	begin
+		self:UpdatePager();
+		SetValue(dragButton, 'text, if fPrefs.drag then "Drag" else "Page");
+		if StrLen(fPrefs.home) > 0 then AddDeferredSend(self, 'GoHome, nil);
+	end,
+
+	GoHome: func()
+		if not fBusy and not fPage then begin
+			// Opening the app: nothing is on screen yet, so the mascot has it to itself.
+			fDimNext := 'full;
+			self:Go(fPrefs.home);
+		end,
+
+	ViewQuitScript: func()
+	begin
+		self:CloseEndpoint();
+		self:CloseSlip();
+		if fLinkID and GlobalFnExists('InetReleaseLink) then
+			InetReleaseLink(fLinkID, self, 'LinkReleased);
+		fLinkID := nil;
+		fBusy := nil;
+		fPage := nil;
+		fParts := [];
+		fData := nil;
+	end,
+
+	ViewScrollDownScript: func()
+		self:ScrollPage(1),
+
+	ViewScrollUpScript: func()
+		self:ScrollPage(-1),
+
+	// ---- What the buttons do
+
+	// ---- The log: what happened during the last request, shown by the Log button
+
+	Log: func(text)
+	begin
+		if Length(fLog) >= 60 then ArrayRemoveCount(fLog, 0, 20);
+		AddArraySlot(fLog, text);
+	end,
+
+	// The bytes of a binary object from offset on, in hex, at most count of them.
+	HexAt: func(data, offset, count)
+	begin
+		local out := "";
+		local last := offset + count - 1;
+		if last > Length(data) - 1 then last := Length(data) - 1;
+		for i := offset to last do out := out & logic:Hex2(ExtractByte(data, i)) & " ";
+		out;
+	end,
+
+	// What an exception was, as text.
+	ExceptionText: func(exception)
+	begin
+		local out := "" & exception.name;
+		if HasSlot(exception, 'error) then out := out & " error " & exception.error;
+		if HasSlot(exception, 'data) then begin
+			local data := exception.data;
+			if IsInteger(data) then out := out & " data " & data
+			else if IsString(data) then out := out & " \"" & data & "\""
+			else if IsFrame(data) then begin
+				if HasSlot(data, 'errorCode) then out := out & " code " & data.errorCode;
+				if HasSlot(data, 'symbol) then out := out & " symbol " & data.symbol;
+				if HasSlot(data, 'value) then
+					out := out & " value " & (if IsString(data.value) or IsInteger(data.value) or IsSymbol(data.value)
+						then data.value else if data.value then "of class " & ClassOf(data.value) else "nil");
+			end;
+		end;
+		if HasSlot(exception, 'message) and IsString(exception.message) then
+			out := out & " " & exception.message;
+		out;
+	end,
+
+	// Runs one of the app's methods for a button or a tap. If it fails, says which method,
+	// how far it got (fStage) and what the error was, instead of the system's bare number.
+	Run: func(message, args)
+	begin
+		fStage := "start";
+		try
+			Perform(self, message, args)
+		onexception |evt.ex| do
+			self:Report("" & message, CurrentException());
+		true;
+	end,
+
+	Report: func(where, exception)
+	begin
+		local text := where & " at " & fStage & ": " & self:ExceptionText(exception);
+		self:Log("FAILED " & text);
+		self:Notify(kNotifyQAlert, "Proxipia", text);
+	end,
+
+	LogText: func()
+	begin
+		local out := "";
+		// A Newton line ends with a return; "\n" from this build tool is a line feed.
+		// Only the newest lines fit in the slip.
+		local first := Length(fLog) - kLogLinesShown;
+		if first < 0 then first := 0;
+		for i := first to Length(fLog) - 1 do out := out & fLog[i] & unicodeCR;
+		if StrLen(out) = 0 then out := "Nothing has been logged yet.";
+		out;
+	end,
+
+	OpenLog: func()
+	begin
+		self:CloseSlip();
+		fSlip := BuildContext({_proto: self.logSlip, fApp: self});
+		fSlip:Open();
+	end,
+
+	SetStatus: func(message)
+	begin
+		SetValue(statusLine, 'text, message);
+		RefreshViews();
+	end,
+
+	Go: func(text)
+	begin
+		if self:Loading() then return nil;
+		self:SetAddress(text);
+		// Part 0: the page afresh, and only its opening if it has one (see Continue).
+		fRestTries := 0;
+		self:Fetch("go", 0, text, nil, nil);
+	end,
+
+	// The Go button: stops a page that is loading, loads the address again, or asks for one.
+	GoButton: func()
+		if self:Loading() then self:Stop()
+		else if StrLen(fAddress) > 0 then self:Go(fAddress)
+		else self:OpenAddress(),
+
+	// ---- The address bar and its editor
+
+	// Shows an address in the bar: as much of it as fits, shortened the way ShortUrl does.
+	SetAddress: func(text)
+	begin
+		fAddress := Clone(text);
+		local box := addressView:LocalBox();
+		local room := box.right - box.left - 10;
+		local limit := 96;
+		local shown := logic:ShortUrl(fAddress, limit);
+		while limit > 8 and StrFontWidth(shown.text, kAddressFont) > room - (if shown.secure then 12 else 0) do begin
+			limit := limit - 2;
+			shown := logic:ShortUrl(fAddress, limit);
+		end;
+		fShown := shown;
+		addressView:Dirty();
+	end,
+
+	// Draws the bar: a small lock for https, then the shortened address.
+	DrawAddress: func(view)
+	begin
+		local box := view:LocalBox();
+		local left := 4;
+		if StrLen(fShown.text) = 0 then
+			return view:DrawShape(MakeText("Tap here to write an address", left, 2, box.right - 2, box.bottom - 5),
+				{font: kAddressFont, textPattern: vfGray});
+		if fShown.secure then begin
+			view:DrawShape(MakeRoundRect(5, 3, 11, 12, 6), {penSize: 1, fillPattern: vfNone});
+			view:DrawShape(MakeRect(4, 7, 12, 13), {fillPattern: vfBlack});
+			left := 16;
+		end;
+		view:DrawShape(MakeText(fShown.text, left, 2, box.right - 2, box.bottom - 5), {font: kAddressFont});
+	end,
+
+	// The editor: the whole address on several lines, and the favorites under it.
+	OpenAddress: func()
+	begin
+		fStage := "closing the old slip";
+		self:CloseSlip();
+		fStage := "copying the editor's views";
+		local kids := Clone(self.addressSlip.stepChildren);
+		local top := 92;
+		fStage := "listing favorites";
+		foreach favorite in fPrefs.favorites do begin
+			AddArraySlot(kids, {_proto: self.favoriteTemplate, fUrl: favorite.url,
+				text: logic:ShortUrl(favorite.title, 44).text,
+				viewBounds: {left: 8, top: top, right: 284, bottom: top + 15}});
+			AddArraySlot(kids, {_proto: self.favoriteRemoveTemplate, fUrl: favorite.url,
+				viewBounds: {left: 290, top: top + 1, right: 306, bottom: top + 13}});
+			top := top + 17;
+		end;
+		fStage := "making the slip";
+		fSlip := BuildContext({_proto: self.addressSlip, fApp: self, stepChildren: kids,
+			viewBounds: {left: 2, top: 14, right: 318, bottom: 14 + top + 24}});
+		fStage := "opening the slip";
+		fSlip:Open();
+		fStage := "done";
+	end,
+
+	GoFromEditor: func(text)
+	begin
+		local clean := logic:OneLine(text);
+		if StrLen(clean) = 0 then return nil;
+		self:CloseSlip();
+		// What the slip covered is drawn again first, so that it does not wipe the mascot.
+		RefreshViews();
+		// From the address editor: the page dims well down and the mascot waits with you.
+		fDimNext := 'full;
+		self:Go(clean);
+	end,
+
+	// Adds what is written in the editor to the favorites, under the page's title if it
+	// is the page on screen.
+	AddFavorite: func(text)
+	begin
+		local url := logic:OneLine(text);
+		local title := if fPage and StrEqual(fPage.url, url) then fPage.title else url;
+		if logic:AddFavorite(fPrefs.favorites, Clone(title), url, kMaxFavorites) then begin
+			EntryChangeXmit(fPrefs, nil);
+			self:OpenAddress();
+		end
+		else if Length(fPrefs.favorites) >= kMaxFavorites then
+			self:Notify(kNotifyQAlert, "Proxipia", "There is room for ten favorites. Remove one first.");
+	end,
+
+	RemoveFavorite: func(url)
+	begin
+		if logic:RemoveFavorite(fPrefs.favorites, url) then EntryChangeXmit(fPrefs, nil);
+		self:OpenAddress();
+	end,
+
+	ToggleDrag: func()
+	begin
+		fPrefs.drag := not fPrefs.drag;
+		EntryChangeXmit(fPrefs, nil);
+		SetValue(dragButton, 'text, if fPrefs.drag then "Drag" else "Page");
+	end,
+
+
+	// True while a page the user asked for is loading. Pictures and further parts load in
+	// the background and give way to anything the user does.
+	Loading: func()
+		fBusy and fRequest and not fRequest.mode,
+
+	GoBack: func()
+	begin
+		if self:Loading() then return nil;
+		local url := logic:Back(fHistory);
+		if url then self:Go(url) else self:SetStatus("This is the first page.");
+	end,
+
+	// True while only the opening of a page is on screen and the rest is still to come.
+	Opening: func()
+		fPage and Length(fParts) > 0 and fParts[0].part = 0,
+
+	GoPart: func(step)
+	begin
+		if not fPage or Length(fParts) = 0 or self:Opening() then return nil;
+		local part := if step > 0 then fParts[Length(fParts) - 1].part + 1 else fParts[0].part - 1;
+		if part < 1 or part > fPage.parts then return nil;
+		self:Fetch(if fPage.edit then "edit" else "go", part, fPage.url, nil, nil);
+	end,
+
+	// Clean-up mode marks each block with an [x] link that hides it from then on.
+	ToggleTidy: func()
+	begin
+		if not fPage then return nil;
+		self:Fetch(if fPage.edit then "go" else "edit", 1, fPage.url, nil, nil);
+	end,
+
+	ScrollPage: func(direction)
+	begin
+		if not fPage then return nil;
+		local box := pageView:LocalBox();
+		local height := box.bottom - box.top;
+		local now := self:Origin();
+		local y := logic:ScrollTo(now, direction, height, fPageHeight);
+		if y <> now then begin
+			pageView:SetOrigin(self:OriginX(), y);
+			RefreshViews();
+		end;
+		if fPrefs.scroll then begin
+			if logic:WantsMore(y, direction, height, fPageHeight) then self:LoadMore(direction);
+		end
+		else if y = now and direction > 0 then self:GoPart(1);
+	end,
+
+	Origin: func()
+		if pageView.viewOriginY then pageView.viewOriginY else 0,
+
+	OriginX: func()
+		if pageView.viewOriginX then pageView.viewOriginX else 0,
+
+	// The pen has come down on the page, on a block's view or between blocks. In drag
+	// mode the page follows the pen, up and down and across wide tables, and a pen that
+	// hardly moves is a tap. In page mode every pen-down is a tap.
+	PenDown: func(unit, view, block)
+	begin
+		if not fPrefs.drag or not fPage then begin
+			self:TapView(unit, view, block);
+			return true;
+		end;
+		fStage := "starting a drag";
+		InkOff(unit);
+		local box := pageView:LocalBox();
+		local height := box.bottom - box.top;
+		local maxX := fPageWidth - (box.right - box.left);
+		local maxY := fPageHeight - height;
+		if maxX < 0 then maxX := 0;
+		if maxY < 0 then maxY := 0;
+		local startX := self:OriginX();
+		local startY := self:Origin();
+		local penX := GetPoint(firstX, unit);
+		local penY := GetPoint(firstY, unit);
+		local atX := startX;
+		local atY := startY;
+		local moved := nil;
+		local done := nil;
+		fStage := "following the pen";
+		repeat begin
+			// Read whether the pen is up first, so its last position is not missed.
+			done := StrokeDone(unit);
+			local goal := logic:DragTo(startX, startY, penX - GetPoint(finalX, unit), penY - GetPoint(finalY, unit), maxX, maxY);
+			if not (logic:Near(goal[0], atX, 5) and logic:Near(goal[1], atY, 5)) then begin
+				atX := goal[0];
+				atY := goal[1];
+				moved := true;
+				pageView:SetOrigin(atX, atY);
+				RefreshViews();
+			end;
+			if not done then Sleep(1);
+		end until done;
+		fStage := "pen up";
+		if not moved then self:TapView(unit, view, block)
+		else if fPrefs.scroll then begin
+			if logic:WantsMore(atY, 1, height, fPageHeight) then self:LoadMore(1)
+			else if logic:WantsMore(atY, -1, height, fPageHeight) then self:LoadMore(-1);
+		end;
+		true;
+	end,
+
+	TapView: func(unit, view, block)
+	begin
+		if not block then return nil;
+		if block.k = logic.kImage then return self:TapBlock(block, 0);
+		fStage := "finding the character tapped";
+		self:TapBlock(block, view:PointToCharOffset(GetPoint(firstX, unit), GetPoint(firstY, unit)));
+	end,
+
+	// Scroll mode: fetches the part after or before the ones on screen.
+	LoadMore: func(direction)
+	begin
+		if not fPage or Length(fParts) = 0 or self:Opening() then return nil;
+		if fBusy and fRequest.mode <> 'picture then return nil;
+		local part := if direction > 0 then fParts[Length(fParts) - 1].part + 1 else fParts[0].part - 1;
+		if part < 1 or part > fPage.parts then return nil;
+		self:Fetch(if fPage.edit then "edit" else "go", part, fPage.url,
+			if direction > 0 then 'append else 'prepend, nil);
+	end,
+
+	// What to do when nothing is loading: more of the page if the end is near, else a picture.
+	// A page that begins with a photograph arrives as its opening alone: that is shown, its
+	// pictures are fetched, and only then is the rest of the first part asked for.
+	Continue: func()
+	begin
+		if fBusy or not fPage or Length(fParts) = 0 then return nil;
+		if self:Opening() then begin
+			if self:NextPicture() then return nil;
+			if fRestTries >= 2 then return self:SetStatus("The rest did not load. Tap the arrow to try again.");
+			fRestTries := fRestTries + 1;
+			return self:Fetch("go", 1, fPage.url, 'rest, nil);
+		end;
+		local box := pageView:LocalBox();
+		if fPrefs.scroll and fParts[Length(fParts) - 1].part < fPage.parts
+				and logic:WantsMore(self:Origin(), 1, box.bottom - box.top, fPageHeight) then
+			return self:LoadMore(1);
+		self:NextPicture();
+	end,
+
+	// Starts on the next picture that has not been fetched. True if there was one.
+	NextPicture: func()
+	begin
+		if fBusy then return nil;
+		foreach part in fParts do
+			foreach block in part.blocks do
+				if block.k = logic.kImage and block.src and not block.shape and not block.tried then begin
+					block.tried := true;
+					self:Fetch("img", logic:PictureNumber(block.pw, fPrefs.gamma), block.src, 'picture, block);
+					return true;
+				end;
+		nil;
+	end,
+
+	TapBlock: func(block, offset)
+	begin
+		if self:Loading() then return nil;
+		fStage := "finding the link at " & offset;
+		local index := logic:LinkFor(block, offset);
+		fStage := "following link " & index;
+		if index and block.hrefs then self:Go(block.hrefs[index]);
+	end,
+
+	// ---- Waiting for a page: what is on screen dims, and the mascot keeps company
+
+	// Dims the page while another is on its way: a little after a tap in the page, Back,
+	// reloading and the like; 'full, with the mascot in the middle, from the address editor
+	// (an address written there, or a favorite) and when the app opens.
+	// It is painted over the page once and nothing keeps it there: the next page, or
+	// Undim, draws the page afresh.
+	Dim: func(how)
+	begin
+		fDimmed := true;
+		fProgress := 0;
+		fMascotUp := how = 'full;
+		try
+			self:DoDrawing('DrawDim, [how])
+		onexception |evt.ex| do
+			self:Log("Could not dim the page: " & self:ExceptionText(CurrentException()));
+		// The bar under the mascot creeps along while the proxy reads the page (see
+		// ViewIdleScript).
+		if fMascotUp then self:SetupIdle(kCreepMillis);
+		nil;
+	end,
+
+	// How far along the wait is, out of 100, shown as the bar under the mascot. Each step of
+	// a request reports here; the bar only ever moves forward.
+	Progress: func(percent)
+	begin
+		if not fMascotUp or not fDimmed or percent <= fProgress then return nil;
+		fProgress := if percent > 100 then 100 else percent;
+		try
+			self:DoDrawing('DrawProgress, [fProgress])
+		onexception |evt.ex| do
+			fMascotUp := nil;
+		nil;
+	end,
+
+	// While the request is with the proxy nothing is heard for some seconds, so the bar
+	// creeps from where sending left it towards where receiving will pick it up.
+	ViewIdleScript: func()
+	begin
+		if not fMascotUp or not fDimmed then return nil;
+		if fProgress >= kSentPercent and fProgress < kReplyPercent - 4 then self:Progress(fProgress + 2);
+		kCreepMillis;
+	end,
+
+	// Where the mascot goes: the middle of the page view, in the app view's coordinates.
+	Spot: func()
+	begin
+		local mine := self:GlobalBox();
+		local page := pageView:GlobalBox();
+		local width := self.mascot.bounds.right;
+		local height := self.mascot.bounds.bottom;
+		local middle := (page.left + page.right) div 2 - mine.left;
+		{middle: middle, width: width, height: height,
+			y: (page.top + page.bottom - height - 42) div 2 - mine.top};
+	end,
+
+	DrawProgress: func(percent)
+	begin
+		local at := self:Spot();
+		local left := at.middle - 50;
+		local top := at.y + at.height + 30;
+		self:DrawShape(MakeRect(left, top, left + 100, top + 6),
+			{transferMode: modeCopy, penSize: 1, penPattern: vfBlack, fillPattern: vfWhite});
+		if percent > 0 then
+			self:DrawShape(MakeRect(left, top, left + percent, top + 6),
+				{transferMode: modeCopy, penSize: 1, penPattern: vfBlack, fillPattern: vfBlack});
+		nil;
+	end,
+
+	Undim: func()
+	begin
+		fMascotUp := nil;
+		if fDimmed then begin
+			fDimmed := nil;
+			pageView:Dirty();
+			RefreshViews();
+		end;
+		nil;
+	end,
+
+	// Drawn in the app's own view, over the page view and what it holds.
+	DrawDim: func(how)
+	begin
+		local mine := self:GlobalBox();
+		local page := pageView:GlobalBox();
+		local left := page.left - mine.left + 1;
+		local top := page.top - mine.top + 1;
+		local right := page.right - mine.left - 1;
+		local bottom := page.bottom - mine.top - 1;
+		self:DrawShape(MakeRect(left, top, right, bottom),
+			{transferMode: modeBic, penPattern: vfNone, fillPattern: if how = 'full then self.dimHeavy else self.dimLight});
+		if how = 'full then begin
+			// The mascot with two lines of words and a bar under it, in a box around them.
+			local at := self:Spot();
+			local width := at.width;
+			local height := at.height;
+			local middle := at.middle;
+			local x := middle - width div 2;
+			local y := at.y;
+			self:DrawShape(MakeRoundRect(middle - 66, y - 5, middle + 66, y + height + 43, 10),
+				{transferMode: modeCopy, penSize: 1, penPattern: vfBlack, fillPattern: vfWhite});
+			self:DrawShape(OffsetShape(MakeShape(self.mascot), x, y), {transferMode: modeCopy});
+			self:DrawShape([MakeText("It looks like you're", middle - 62, y + height + 2, middle + 62, y + height + 13),
+				MakeText("trying to navigate", middle - 62, y + height + 14, middle + 62, y + height + 25)],
+				{font: kAddressFont, justification: 'center});
+			self:DrawProgress(fProgress);
+		end;
+		nil;
+	end,
+
+	// The < and > buttons are for page mode only.
+	UpdatePager: func()
+	begin
+		local want := not fPrefs.scroll;
+		if want and not fPagerShown then begin
+			previousButton:Show();
+			nextButton:Show();
+		end
+		else if fPagerShown and not want then begin
+			previousButton:Hide();
+			nextButton:Hide();
+		end;
+		fPagerShown := want;
+	end,
+
+	OpenPrefs: func()
+	begin
+		self:CloseSlip();
+		fSlip := BuildContext({_proto: self.prefsSlip, fApp: self});
+		fSlip:Open();
+	end,
+
+	SavePrefs: func(host, port, home, scroll, key, gamma)
+	begin
+		local cleanHost := logic:Trim(host);
+		local cleanPort := logic:ParseNumber(port);
+		// The slip is already closing, so what can be kept is kept.
+		if StrLen(cleanHost) = 0 or not cleanPort or cleanPort < 1 or cleanPort > 32767 then
+			self:Notify(kNotifyQAlert, "Proxipia", "The Mac's address and port were left as they were: the address cannot be empty, and the port is a number from 1 to 32767.")
+		else begin
+			fPrefs.host := cleanHost;
+			fPrefs.port := cleanPort;
+		end;
+		fPrefs.home := logic:Trim(home);
+		fPrefs.scroll := if scroll then true else nil;
+		fPrefs.key := logic:Trim(key);
+		fPrefs.gamma := logic:GammaTenths(gamma);
+		EntryChangeXmit(fPrefs, nil);
+		self:UpdatePager();
+		true;
+	end,
+
+	CloseSlip: func()
+	begin
+		if fSlip then begin
+			try fSlip:Close() onexception |evt.ex| do nil;
+			fSlip := nil;
+		end;
+	end,
+
+	// ---- Showing what came back
+
+	ShowReply: func(reply, request)
+	begin
+		if request.mode = 'picture then begin
+			self:GotPicture(request.target, reply);
+			return AddDeferredSend(self, 'Continue, nil);
+		end;
+		// The wait is over. A new page draws itself; anything else, and the old one is drawn
+		// afresh, undimmed.
+		if not request.mode then
+			if IsFrame(reply) and reply.blocks and not reply.error then begin fDimmed := nil; fMascotUp := nil; end else self:Undim();
+		if not IsFrame(reply) then return self:SetStatus("The proxy sent something unreadable. Tap Log for details.");
+		if reply.error then begin
+			self:Log("Proxy error: " & reply.error);
+			if request.mode then return self:ShowStatus();
+			self:SetStatus("Could not load.");
+			self:Notify(kNotifyQAlert, "Proxipia", reply.error);
+			return nil;
+		end;
+		if not reply.blocks then return self:SetStatus("The proxy sent something unreadable. Tap Log for details.");
+		if request.mode = 'rest then self:ShowRest(reply)
+		else if request.mode then self:AddPart(reply, request.mode)
+		else begin
+			if StrEqual(request.verb, "go") and not reply.edit then
+				logic:Visit(fHistory, reply.url, kHistoryLimit);
+			self:ShowPage(reply);
+		end;
+		AddDeferredSend(self, 'Continue, nil);
+	end,
+
+	// One part of a page as the app keeps it. Every block, and every table cell, gets the
+	// addresses its links point to, since link numbers are per part.
+	MakePart: func(page)
+	begin
+		foreach block in page.blocks do begin
+			block.hrefs := page.hrefs;
+			if block.r then
+				foreach row in block.r do
+					foreach cell in row do cell.hrefs := page.hrefs;
+		end;
+		{part: page.part, blocks: page.blocks, top: 0};
+	end,
+
+	ShowPage: func(page)
+	begin
+		fPage := page;
+		fStage := "reading the page's blocks";
+		fParts := [self:MakePart(page)];
+		self:Layout();
+		pageView:SetOrigin(0, 0);
+		fStage := "showing the address";
+		self:SetAddress(page.url);
+		fStage := "showing the status";
+		SetValue(tidyButton, 'text, if page.edit then "Done" else "Tidy");
+		self:ShowStatus();
+	end,
+
+	// The first part in full takes the place of the opening that was shown ahead of it. It
+	// begins with the same blocks, so nothing on screen moves, and it keeps their pictures.
+	ShowRest: func(page)
+	begin
+		if not self:Opening() or not StrEqual(page.url, fPage.url) then return nil;
+		fStage := "putting the rest of the page under its opening";
+		logic:KeepPictures(fParts[0].blocks, page.blocks);
+		local origin := self:Origin();
+		fPage := page;
+		fParts := [self:MakePart(page)];
+		self:Layout();
+		self:MoveTo(origin);
+		self:ShowStatus();
+	end,
+
+	// Scroll mode: joins another part to the ones on screen, drops the part furthest away
+	// when there are too many, and keeps what the user is reading where it is.
+	AddPart: func(page, mode)
+	begin
+		if not fPage or Length(fParts) = 0 or not StrEqual(page.url, fPage.url) then return nil;
+		local part := self:MakePart(page);
+		local anchor := nil;
+		if mode = 'append then begin
+			anchor := fParts[Length(fParts) - 1];
+			if part.part <> anchor.part + 1 then return nil;
+			AddArraySlot(fParts, part);
+			if Length(fParts) > kMaxParts then ArrayRemoveCount(fParts, 0, 1);
+		end
+		else begin
+			anchor := fParts[0];
+			if part.part <> anchor.part - 1 then return nil;
+			local list := [part];
+			foreach old in fParts do AddArraySlot(list, old);
+			if Length(list) > kMaxParts then SetLength(list, kMaxParts);
+			fParts := list;
+		end;
+		fPage.parts := page.parts;
+		local origin := self:Origin();
+		local before := anchor.top;
+		self:Layout();
+		self:MoveTo(origin - before + anchor.top);
+		self:ShowStatus();
+	end,
+
+	MoveTo: func(y)
+	begin
+		local box := pageView:LocalBox();
+		local limit := fPageHeight - (box.bottom - box.top);
+		if y > limit then y := limit;
+		if y < 0 then y := 0;
+		local x := self:OriginX();
+		local widest := fPageWidth - (box.right - box.left);
+		if x > widest then x := widest;
+		if x < 0 then x := 0;
+		pageView:SetOrigin(x, y);
+		RefreshViews();
+	end,
+
+	ShowStatus: func()
+		if fPage and Length(fParts) > 0 then
+			self:SetStatus(logic:StatusSpan(fPage, fParts[0].part, fParts[Length(fParts) - 1].part))
+		else
+			self:SetStatus(""),
+
+	// Makes the views for every block of every part on screen.
+	Layout: func()
+	begin
+		local box := pageView:LocalBox();
+		local right := box.right - box.left - kPageMargin;
+		local size := fPrefs.fontSize;
+		local kids := [];
+		local y := 2;
+		fPageWidth := box.right - box.left;
+		foreach part in fParts do begin
+			part.top := y;
+			foreach block in part.blocks do begin
+				fStage := "laying out block " & Length(kids) & " of kind " & block.k;
+				y := self:LayoutBlock(kids, block, y, right, size);
+			end;
+		end;
+		fStage := "making the page's views";
+		fPageHeight := y + 8;
+		pageView.stepChildren := kids;
+		pageView:RedoChildren();
+		fStage := "page laid out";
+	end,
+
+	// Adds the views for one block to kids and returns where the next block starts.
+	LayoutBlock: func(kids, block, y, right, size)
+	begin
+		local top := y + (if block.c then 0 else logic:GapBefore(block.k));
+		if block.k = logic.kRule then begin
+			AddArraySlot(kids, {viewClass: clView, viewFlags: vVisible, viewFormat: vfFillGray,
+				viewBounds: {left: kPageMargin, top: top, right: right, bottom: top + 1}});
+			return top + 1;
+		end;
+		if block.k = logic.kTable then return self:LayoutTable(kids, block, top, right, size);
+		if block.k = logic.kImage and block.src then begin
+			// A picture that has arrived is shown at its real size; one still to come gets
+			// the size it should have, so the page does not jump when it arrives.
+			// pw and ph are the space kept; they change only when the picture turns out to
+			// be a different size, which lays the page out again.
+			local dims := logic:PictureSize(block.w, block.h, right - kPageMargin, kMaxPictureHeight);
+			if block.shape and not (logic:Near(block.sw, dims[0], 4) and logic:Near(block.sh, dims[1], 4)) then
+				dims := [block.sw, block.sh];
+			block.pw := dims[0];
+			block.ph := dims[1];
+			local pictureLeft := logic:LeftFor(block, kPageMargin, right, dims[0]);
+			AddArraySlot(kids, {_proto: self.pictureTemplate, fBlock: block,
+				viewBounds: {left: pictureLeft, top: top, right: pictureLeft + dims[0], bottom: top + dims[1]}});
+			return top + dims[1] + 2;
+		end;
+		local kid := self:TextKid(block, kPageMargin + logic:Indent(block.k), top, right, size);
+		AddArraySlot(kids, kid);
+		kid.viewBounds.bottom;
+	end,
+
+	// A text view for a block or a table cell, as tall as its text needs.
+	TextKid: func(block, left, top, right, size)
+	begin
+		local kid := {_proto: self.blockTemplate, fBlock: block, text: block.t,
+			viewFont: logic:FontIn(block, 0, size),
+			viewBounds: {left: left, top: top, right: right, bottom: 0}};
+		// vjCenterH is 2: the text is centred in the view.
+		if block.a then kid.viewJustify := self.blockTemplate.viewJustify + 2;
+		local styles := logic:StylesFor(block, size);
+		if styles then kid.styles := styles;
+		local bounds := TotalTextBounds(kid, nil);
+		kid.viewBounds := {left: left, top: bounds.top, right: right, bottom: bounds.bottom + 2};
+		kid;
+	end,
+
+	// A table: one framed text view per cell. A view's frame is drawn two pixels outside
+	// its bounds, so neighbouring cells share their lines. A row with fewer cells than the
+	// table has columns gives the rest of the width to its last cell.
+	LayoutTable: func(kids, block, top, right, size)
+	begin
+		// A table with many columns is wider than the screen; drag sideways to see the rest.
+		local tableRight := right - 2;
+		if block.n > kFitColumns and kPageMargin + block.n * kWideColumn > tableRight then begin
+			tableRight := kPageMargin + block.n * kWideColumn;
+			if tableRight + kPageMargin + 2 > fPageWidth then fPageWidth := tableRight + kPageMargin + 2;
+		end;
+		local edges := logic:ColumnEdges(block.w, kPageMargin, tableRight);
+		local rowTop := top;
+		foreach row in block.r do begin
+			local cells := [];
+			local bottom := rowTop + 12;
+			for i := 0 to Length(row) - 1 do begin
+				local next := if i = Length(row) - 1 then block.n else i + 1;
+				local kid := self:TextKid(row[i], edges[i] + 3, rowTop + 2, edges[next], size - 1);
+				kid.viewFormat := kCellFormat;
+				if kid.viewBounds.bottom > bottom then bottom := kid.viewBounds.bottom;
+				AddArraySlot(cells, kid);
+			end;
+			foreach kid in cells do begin
+				kid.viewBounds.bottom := bottom;
+				AddArraySlot(kids, kid);
+			end;
+			rowTop := bottom + 1;
+		end;
+		rowTop + 3;
+	end,
+
+	// A picture has come back for a block: draw it where its placeholder is.
+	GotPicture: func(block, reply)
+	begin
+		if not IsFrame(reply) or reply.error or not reply.bounds then begin
+			self:Log("No picture: " & (if IsFrame(reply) and reply.error then reply.error else "unreadable reply"));
+			return nil;
+		end;
+		local shape := nil;
+		try
+			shape := MakeShape(reply)
+		onexception |evt.ex| do
+			self:Log("Picture could not be drawn: " & self:ExceptionText(CurrentException()));
+		if not shape then return nil;
+		block.shape := shape;
+		block.sw := reply.bounds.right - reply.bounds.left;
+		block.sh := reply.bounds.bottom - reply.bounds.top;
+		// A pixel or two off the space kept for it is not worth moving the page for.
+		if logic:Near(block.sw, block.pw, 4) and logic:Near(block.sh, block.ph, 4) then begin
+			foreach view in pageView:ChildViewFrames() do
+				if view.fBlock = block then view:Dirty();
+			RefreshViews();
+		end
+		else begin
+			// Not the size that was kept free for it: lay the page out again.
+			local origin := self:Origin();
+			self:Layout();
+			self:MoveTo(origin);
+		end;
+	end,
+
+	// ---- The network: grab the link, find the proxy, connect, send, receive, close
+
+	Fetch: func(verb, number, text, mode, target)
+	begin
+		local dim := fDimNext;
+		fDimNext := nil;
+		if fBusy then begin
+			// A picture gives way to anything else, and another part to a new page.
+			if fRequest and (fRequest.mode = 'picture or (fRequest.mode and not mode)) and mode <> 'picture then
+				self:Abandon()
+			else
+				return nil;
+		end;
+		if StrLen(logic:Trim(text)) = 0 then return nil;
+		fRequest := {verb: verb, number: number, text: text, mode: mode, target: target,
+			line: logic:RequestLine(verb, number, text)};
+		fAuthLine := nil;
+		fBusy := true;
+		self:Log("---- " & logic:Trim(fRequest.line));
+		if mode <> 'picture then
+			self:SetStatus(if mode then "Loading more..." else "Loading...");
+		if not mode then self:Dim(dim);
+		if fLinkID then return self:FindProxy();
+		if not GlobalFnExists('InetGrabLink) then
+			return self:NetFailed("Newton Internet Enabler is not installed.");
+		if GlobalFnExists('InetOpenConnectionSlip) then
+			InetOpenConnectionSlip(nil, self, 'SlipDone)
+		else
+			InetGrabLink(nil, self, 'LinkDone);
+	end,
+
+	// Drops the request in progress without a word, to make way for another.
+	Abandon: func()
+	begin
+		self:Log("Abandoned for a new request");
+		if fRequest and not fRequest.mode then self:Undim();
+		// A picture that gave way is still wanted: it is fetched when its turn comes again.
+		if fRequest and fRequest.mode = 'picture and fRequest.target then fRequest.target.tried := nil;
+		fBusy := nil;
+		fData := nil;
+		self:CloseEndpoint();
+	end,
+
+	// Go doubles as Stop while a request is running.
+	Stop: func()
+		if fBusy then self:NetError(nil),
+
+	SlipDone: func(action)
+		if action = 'connect then begin
+			if GlobalFnExists('InetGrabLinkVerbose) then
+				InetGrabLinkVerbose(nil, self, 'LinkDone)
+			else
+				InetGrabLink(nil, self, 'LinkDone);
+		end
+		else
+			self:NetFailed("Not connected."),
+
+	// Called many times while the link comes up.
+	LinkDone: func(linkID, status, err)
+	begin
+		if status then self:Log("Link: " & status.linkStatus);
+		if err then begin
+			self:Log("Link error " & err);
+			fLinkID := nil;
+			return self:NetFailed(logic:ErrorText(err));
+		end;
+		if status and status.linkStatus = 'connected and not fLinkID then begin
+			fLinkID := linkID;
+			if fBusy then self:FindProxy();
+		end;
+	end,
+
+	LinkReleased: func(linkID, status, err)
+		nil,
+
+	FindProxy: func()
+	begin
+		self:Progress(10);
+		local addr := logic:ParseIP(fPrefs.host);
+		if addr then return self:Connect(addr);
+		self:Log("Looking up " & fPrefs.host);
+		DNSGetAddressFromName(fPrefs.host, self, 'NameDone);
+	end,
+
+	NameDone: func(results, err)
+	begin
+		if not fBusy then return nil;
+		if err or not results or Length(results) < 1 then
+			return self:NetFailed(logic:ErrorText(if err then err else -60797));
+		self:Connect(results[0].resultIPAddress);
+	end,
+
+	// Runs the next step for an endpoint only if it is still the one in use. A callback
+	// from an endpoint that was closed for a newer request must not touch that request.
+	Step: func(ep, message, args)
+		if ep and ep = fEndpoint then Perform(self, message, if args then args else []),
+
+	ExceptionCode: func(exception)
+		if HasSlot(exception, 'error) then exception.error
+		else if HasSlot(exception, 'data) and IsInteger(exception.data) then exception.data
+		else -1,
+
+	Connect: func(addr)
+	begin
+		self:Progress(20);
+		local app := self;
+		local ep := {
+			_proto: protoBasicEndpoint,
+			ExceptionHandler: func(error)
+				app:Step(self, 'NetError, [if IsInteger(error.data) then error.data else -1]),
+		};
+		try
+			ep:Instantiate(ep, [
+				{label: "inet", type: 'service, opCode: opSetRequired, result: nil},
+				{label: "ilid", type: 'option, opCode: opSetRequired, result: nil, form: 'template,
+					data: {arglist: [fLinkID], typelist: ['struct, 'ulong]}},
+				{label: "itsv", type: 'option, opCode: opSetRequired, result: nil, form: 'template,
+					data: {arglist: [1], typelist: ['struct, 'ulong]}},   // 1 is TCP
+			]);
+		onexception |evt.ex| do begin
+			self:Log("Instantiate failed: " & self:ExceptionText(CurrentException()));
+			return self:NetFailed(logic:ErrorText(self:ExceptionCode(CurrentException())));
+		end;
+		self:Log("Endpoint made");
+		fEndpoint := ep;
+		try
+			ep:Bind([
+				{label: "ilpt", type: 'option, opCode: opSetRequired, result: nil, form: 'template,
+					data: {arglist: [0, true], typelist: ['struct, 'short, 'boolean]}},
+			], {
+				async: true,
+				reqTimeout: 30000,
+				CompletionScript: func(endpoint, options, result)
+					if result then app:Step(ep, 'NetError, [result]) else app:Step(ep, 'ConnectTo, [addr]),
+			});
+		onexception |evt.ex| do
+			self:NetError(self:ExceptionCode(CurrentException()));
+	end,
+
+	ConnectTo: func(addr)
+	begin
+		if not fEndpoint then return nil;
+		local app := self;
+		local ep := fEndpoint;
+		self:Log("Bound; connecting to " & addr[0] & "." & addr[1] & "." & addr[2] & "." & addr[3]);
+		try
+			fEndpoint:Connect([
+				{label: "itrs", type: 'option, opCode: opSetRequired, result: nil, form: 'template,
+					data: {arglist: [addr, fPrefs.port], typelist: ['struct, ['array, 'byte, 4], 'short]}},
+			], {
+				async: true,
+				reqTimeout: 30000,
+				CompletionScript: func(endpoint, options, result)
+					if result then app:Step(ep, 'NetError, [result]) else app:Step(ep, 'Opened, nil),
+			});
+		onexception |evt.ex| do
+			self:NetError(self:ExceptionCode(CurrentException()));
+	end,
+
+	// Connected. With a key in Prefs, the two sides first prove to each other that they
+	// know it; without one, the request goes straight out.
+	Opened: func()
+	begin
+		self:Progress(35);
+		if Length(logic:KeyBytes(fPrefs.key)) > 0 then self:SendHello() else self:SendRequest();
+	end,
+
+	// "hello" and a random value of ours. The proxy answers with a random value of its own
+	// and a tag over both, which only someone with the key can make.
+	SendHello: func()
+	begin
+		if not fEndpoint then return nil;
+		local app := self;
+		local ep := fEndpoint;
+		local ticks := Ticks();
+		local now := TimeInSeconds();
+		fNonce := logic:Hex4(Bxor(Random(0, 65535), Band(ticks, 65535)))
+			& logic:Hex4(Bxor(Random(0, 65535), Band(now, 65535)))
+			& logic:Hex4(Bxor(Random(0, 65535), Band(now div 65536, 65535)))
+			& logic:Hex4(Random(0, 65535));
+		self:Log("Connected; saying hello");
+		try
+			fEndpoint:Output("hello " & fNonce & "\n", nil, {
+				async: true,
+				form: 'string,
+				reqTimeout: 30000,
+				CompletionScript: func(endpoint, options, result)
+					if result then app:Step(ep, 'NetError, [result]) else app:Step(ep, 'ReadHello, nil),
+			});
+		onexception |evt.ex| do
+			self:NetError(self:ExceptionCode(CurrentException()));
+	end,
+
+	ReadHello: func()
+	begin
+		if not fEndpoint then return nil;
+		local app := self;
+		local ep := fEndpoint;
+		local head := MakeBinary(kHelloBytes, 'binary);
+		try
+			fEndpoint:SetInputSpec({
+				form: 'binary,
+				target: {data: head, offset: 0},
+				termination: {byteCount: kHelloBytes},
+				reqTimeout: 30000,
+				InputScript: func(endpoint, data, terminator, options)
+					app:Step(ep, 'GotHello, [head]),
+				CompletionScript: func(endpoint, options, result)
+					app:Step(ep, 'NetError, [result]),
+			});
+		onexception |evt.ex| do
+			self:NetError(self:ExceptionCode(CurrentException()));
+	end,
+
+	// Checks the proxy's tag, and if it is right, makes our own over the request. Nothing
+	// is sent from here: this runs inside the input script (see GotChunk).
+	GotHello: func(head)
+	begin
+		self:Progress(50);
+		fEndpoint:SetInputSpec(nil);
+		local started := Ticks();
+		local text := "";
+		for i := 0 to kHelloBytes - 1 do text := text & Chr(ExtractByte(head, i));
+		local theirs := SubStr(text, 0, 16);
+		local tag := SubStr(text, 16, 40);
+		if not StrEqual(tag, logic:Tag(fPrefs.key, "proxy", fNonce, theirs, nil)) then begin
+			self:Log("The proxy's tag is wrong: " & tag);
+			return AddDeferredSend(self, 'WrongKey, [fRequest]);
+		end;
+		fAuthLine := "auth " & logic:Tag(fPrefs.key, "newton", fNonce, theirs, fRequest.line) & " " & fRequest.line;
+		self:Log("The proxy knows the key; checking took " & (Ticks() - started) & " ticks");
+		AddDeferredSend(self, 'SendAuth, [fRequest]);
+	end,
+
+	SendAuth: func(request)
+		if fBusy and request = fRequest and fEndpoint then self:SendRequest() else nil,
+
+	WrongKey: func(request)
+	begin
+		if not fBusy or request <> fRequest then return nil;
+		self:CloseEndpoint();
+		self:NetFailed("The proxy does not have the key written in Prefs. Nothing was sent to it.");
+	end,
+
+	SendRequest: func()
+	begin
+		if not fEndpoint then return nil;
+		local app := self;
+		local ep := fEndpoint;
+		self:Log("Sending request");
+		try
+			fEndpoint:Output(if fAuthLine then fAuthLine else fRequest.line, nil, {
+				async: true,
+				form: 'string,
+				reqTimeout: 30000,
+				CompletionScript: func(endpoint, options, result)
+					if result then app:Step(ep, 'NetError, [result]) else app:Step(ep, 'ReadLength, nil),
+			});
+		onexception |evt.ex| do
+			self:NetError(self:ExceptionCode(CurrentException()));
+	end,
+
+	// The reply starts with its length as eight decimal digits. Like the rest of the reply
+	// it is read by byte count: a text-line read here lost bytes that arrived behind it.
+	// A page can take a while to render.
+	ReadLength: func()
+	begin
+		if not fEndpoint then return nil;
+		self:Progress(kSentPercent);
+		local app := self;
+		local ep := fEndpoint;
+		local head := MakeBinary(kHeaderBytes, 'binary);
+		self:Log("Sent; waiting for the reply length");
+		try
+			fEndpoint:SetInputSpec({
+				form: 'binary,
+				target: {data: head, offset: 0},
+				termination: {byteCount: kHeaderBytes},
+				reqTimeout: 120000,
+				InputScript: func(endpoint, data, terminator, options)
+					app:Step(ep, 'GotLength, [head]),
+				CompletionScript: func(endpoint, options, result)
+					app:Step(ep, 'NetError, [result]),
+			});
+		onexception |evt.ex| do
+			self:NetError(self:ExceptionCode(CurrentException()));
+	end,
+
+	GotLength: func(head)
+	begin
+		self:Progress(kReplyPercent);
+		local total := 0;
+		for i := 0 to kHeaderBytes - 1 do begin
+			local digit := ExtractByte(head, i) - 48;
+			if total then total := if digit >= 0 and digit <= 9 then total * 10 + digit else nil;
+		end;
+		self:Log("Length bytes: " & self:HexAt(head, 0, kHeaderBytes) & "= " & total);
+		if not total or total < 1 or total > kMaxReplyBytes then begin
+			fEndpoint:SetInputSpec(nil);
+			return AddDeferredSend(self, 'NetError, [-2]);
+		end;
+		fData := MakeBinary(total, 'binary);
+		fTotal := total;
+		fOffset := 0;
+		self:ReadChunk();
+	end,
+
+	ReadChunk: func()
+	begin
+		local app := self;
+		local ep := fEndpoint;
+		local count := fTotal - fOffset;
+		if count > kChunkBytes then count := kChunkBytes;
+		fEndpoint:SetInputSpec({
+			form: 'binary,
+			target: {data: fData, offset: fOffset},
+			termination: {byteCount: count},
+			reqTimeout: 60000,
+			InputScript: func(endpoint, data, terminator, options)
+				app:Step(ep, 'GotChunk, [count]),
+			CompletionScript: func(endpoint, options, result)
+				app:Step(ep, 'NetError, [result]),
+		});
+	end,
+
+	GotChunk: func(count)
+	begin
+		fOffset := fOffset + count;
+		if fTotal > 0 then self:Progress(kReplyPercent + ((100 - kReplyPercent) * fOffset) div fTotal);
+		self:Log("Got " & count & " bytes, " & fOffset & " of " & fTotal);
+		if fOffset < fTotal then begin
+			if fRequest.mode <> 'picture then
+				self:SetStatus("Loading " & (fOffset div 1024) & "K of " & ((fTotal + 1023) div 1024) & "K...");
+			// The proxy sends each further piece only when asked for it with a "+" line.
+			// Asking from inside this input script, with the input spec still set, made
+			// the Newton restart. So: drop the spec, ask once this script has returned,
+			// and listen again when the asking is done, the way the request itself goes.
+			fEndpoint:SetInputSpec(nil);
+			return AddDeferredSend(self, 'AskForMore, [fRequest]);
+		end;
+		// Leave the input script before closing the endpoint it belongs to.
+		fEndpoint:SetInputSpec(nil);
+		AddDeferredSend(self, 'GotAll, [fRequest]);
+	end,
+
+	AskForMore: func(request)
+	begin
+		// Not if the request was stopped or replaced while this was waiting its turn.
+		if not fBusy or request <> fRequest or not fEndpoint or not fData then return nil;
+		local app := self;
+		local ep := fEndpoint;
+		try
+			ep:Output("+\n", nil, {
+				async: true,
+				form: 'string,
+				reqTimeout: 30000,
+				CompletionScript: func(endpoint, options, result)
+					if result then app:Step(ep, 'NetError, [result]) else app:Step(ep, 'ReadChunk, nil),
+			});
+		onexception |evt.ex| do
+			self:NetError(self:ExceptionCode(CurrentException()));
+	end,
+
+	GotAll: func(request)
+	begin
+		if not fBusy or request <> fRequest or not fData or fOffset < fTotal then return nil;
+		local data := fData;
+		fData := nil;
+		// The request is over before the endpoint is closed: closing lets other events in,
+		// and a tap that arrives then starts a new request of its own. From here on this
+		// reply is handled by the request it answers, not by whichever is current.
+		fBusy := nil;
+		self:CloseEndpoint();
+		self:Log("First bytes: " & self:HexAt(data, 0, 16));
+		self:Log("Last bytes: " & self:HexAt(data, Length(data) - 8, 8));
+		local reply := nil;
+		try
+			reply := Translate(data, 'unflattener, nil, nil)
+		onexception |evt.ex| do
+			self:Log("Unflatten failed: " & self:ExceptionText(CurrentException()));
+		self:Log("Reply is " & (if IsFrame(reply) then "a frame" else "not a frame"));
+		// Through Run, so a failure in showing it names the step and the error in the Log.
+		// A page that was overtaken by a newer request is dropped; a picture is still used.
+		if fBusy and fRequest <> request and request.mode <> 'picture then return self:Log("Dropped: a newer request has started");
+		self:Run('ShowReply, [reply, request]);
+	end,
+
+	CloseEndpoint: func()
+	begin
+		local ep := fEndpoint;
+		fEndpoint := nil;
+		if ep then begin
+			try ep:Disconnect(true, nil) onexception |evt.ex| do nil;
+			try ep:UnBind(nil) onexception |evt.ex| do nil;
+			try ep:Dispose() onexception |evt.ex| do nil;
+		end;
+	end,
+
+	NetError: func(code)
+	begin
+		if not fBusy then return nil;
+		self:Log("Network error " & code & (if fData then " after " & fOffset & " of " & fTotal & " bytes" else ""));
+		fData := nil;
+		self:CloseEndpoint();
+		self:NetFailed(
+			if code = -2 then "The proxy sent something unreadable. Tap Log for details."
+			else logic:ErrorText(code));
+	end,
+
+	NetFailed: func(message)
+	begin
+		if not fBusy then return nil;
+		fBusy := nil;
+		// A picture or a further part that fails says so in the log only.
+		if fRequest and fRequest.mode then begin
+			self:Log("Gave up: " & message);
+			self:ShowStatus();
+			// With only the opening on screen the rest is still owed, whatever failed.
+			if self:Opening() then AddDeferredSend(self, 'Continue, nil);
+			return nil;
+		end;
+		self:SetStatus(message);
+		self:Undim();
+		if fRequest and message then self:Notify(kNotifyQAlert, "Proxipia", message);
+	end,
+
+	// ---- Templates made into views while the app runs
+
+	// One block of the page: read-only text whose links can be tapped.
+	blockTemplate: {
+		viewClass: clParagraphView,
+		viewFlags: vVisible + vReadOnly + vClickable,
+		viewFormat: vfNone,
+		viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV + noLineLimits,
+		fBlock: nil,
+		ViewClickScript: func(unit)
+			base:Run('PenDown, [unit, self, fBlock]),
+	},
+
+	// A picture in the page. Until it arrives it is a gray box with the picture's label.
+	pictureTemplate: {
+		viewClass: clView,
+		viewFlags: vVisible + vClickable,
+		viewFormat: vfNone,
+		fBlock: nil,
+		ViewDrawScript: func()
+		begin
+			if fBlock.shape then return self:DrawShape(fBlock.shape, nil);
+			local box := self:LocalBox();
+			self:DrawShape([MakeRect(0, 0, box.right - 1, box.bottom - 1),
+				MakeText(fBlock.t, 4, 2, box.right - 4, 14)],
+				{penPattern: vfGray, font: ROM_fontSystem9});
+		end,
+		ViewClickScript: func(unit)
+			base:Run('PenDown, [unit, self, fBlock]),
+	},
+
+	// A favorite in the address editor: tap it to go there.
+	favoriteTemplate: {
+		viewClass: clParagraphView,
+		viewFlags: vVisible + vReadOnly + vClickable,
+		viewFormat: vfNone,
+		viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV + oneLineOnly,
+		viewFont: simpleFont9,
+		fUrl: nil,
+		ViewClickScript: func(unit)
+		begin
+			fApp:Run('GoFromEditor, [fUrl]);
+			true;
+		end,
+	},
+
+	favoriteRemoveTemplate: {
+		_proto: protoTextButton,
+		text: "x",
+		fUrl: nil,
+		buttonClickScript: func() fApp:Run('RemoveFavorite, [fUrl]),
+	},
+
+	addressSlip: nil,   // set below, once its children are added
+
+	logSlip: {
+		_proto: protoFloatNGo,
+		viewBounds: {left: 4, top: 20, right: 316, bottom: 400},
+		fApp: nil,
+		stepChildren: [{
+			viewClass: clParagraphView,
+			viewFlags: vVisible + vReadOnly,
+			viewBounds: {left: 6, top: 6, right: -6, bottom: -22},
+			viewJustify: vjParentFullH + vjParentFullV,
+			viewFont: ROM_fontSystem9,
+			text: "",
+			viewSetupFormScript: func() self.text := fApp:LogText(),
+		}],
+	},
+
+	prefsSlip: nil,     // set below, once its children are added
+};
+
+// ---- The main view's children
+
+// The address bar shows the address; tapping it opens the editor.
+addressView := {
+	viewClass: clView,
+	viewFlags: vVisible + vClickable,
+	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfRound(4),
+	viewBounds: {left: 6, top: 21, right: -38, bottom: 36},
+	viewJustify: vjParentFullH + vjParentTopV,
+	ViewDrawScript: func() base:DrawAddress(self),
+	ViewClickScript: func(unit)
+	begin
+		base:Run('OpenAddress, []);
+		true;
+	end,
+};
+AddStepForm(newt.theForm, addressView);
+StepDeclare(newt.theForm, addressView, 'addressView);
+
+// Loads the page in the bar again, or stops one that is loading. Newton's fonts have no
+// looped arrow, so it is drawn: most of a circle, and an arrowhead where it ends.
+goButton := {
+	viewClass: clView,
+	viewFlags: vVisible + vClickable,
+	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfRound(4),
+	viewBounds: {left: -32, top: 21, right: -6, bottom: 36},
+	viewJustify: vjParentRightH + vjParentTopV,
+	ViewDrawScript: func()
+	begin
+		:DrawShape(MakeWedge(8, 3, 18, 13, 70, 260), {penSize: 1, fillPattern: vfNone});
+		:DrawShape(MakeLine(10, 1, 10, 7), {penSize: 1});
+		:DrawShape(MakeLine(11, 2, 11, 6), {penSize: 1});
+		:DrawShape(MakeLine(12, 3, 12, 5), {penSize: 1});
+		:DrawShape(MakeLine(13, 4, 13, 4), {penSize: 1});
+		nil;
+	end,
+	ViewClickScript: func(unit)
+	begin
+		base:Run('GoButton, []);
+		true;
+	end,
+};
+AddStepForm(newt.theForm, goButton);
+
+statusLine := {
+	_proto: protoStaticText,
+	text: "Write an address or search words, then tap Go.",
+	viewBounds: {left: 6, top: 40, right: -6, bottom: 52},
+	viewJustify: vjParentFullH + vjParentTopV + vjLeftH + oneLineOnly,
+	viewFont: ROM_fontSystem9,
+};
+AddStepForm(newt.theForm, statusLine);
+StepDeclare(newt.theForm, statusLine, 'statusLine);
+
+pageView := {
+	viewClass: clView,
+	viewFlags: vVisible + vClipping + vClickable,
+	viewFormat: vfFillWhite + vfFrameGray + vfPen(1),
+	viewBounds: {left: 3, top: 55, right: -3, bottom: -24},
+	viewJustify: vjParentFullH + vjParentFullV,
+	viewOriginX: 0,
+	viewOriginY: 0,
+	// The pen between blocks: there is nothing to tap, but in drag mode it moves the page.
+	ViewClickScript: func(unit) base:Run('PenDown, [unit, self, nil]),
+};
+AddStepForm(newt.theForm, pageView);
+StepDeclare(newt.theForm, pageView, 'pageView);
+
+// These sit on the status bar, between its clock and its close box.
+backButton := {
+	_proto: protoTextButton,
+	text: "Back",
+	viewBounds: {left: 28, top: -19, right: 62, bottom: -6},
+	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
+	buttonClickScript: func() base:Run('GoBack, []),
+};
+AddStepForm(newt.theForm, backButton);
+
+previousButton := {
+	_proto: protoTextButton,
+	text: "<",
+	viewBounds: {left: 68, top: -19, right: 88, bottom: -6},
+	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
+	buttonClickScript: func() base:Run('GoPart, [-1]),
+};
+AddStepForm(newt.theForm, previousButton);
+StepDeclare(newt.theForm, previousButton, 'previousButton);
+
+nextButton := {
+	_proto: protoTextButton,
+	text: ">",
+	viewBounds: {left: 92, top: -19, right: 112, bottom: -6},
+	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
+	buttonClickScript: func() base:Run('GoPart, [1]),
+};
+AddStepForm(newt.theForm, nextButton);
+StepDeclare(newt.theForm, nextButton, 'nextButton);
+
+tidyButton := {
+	_proto: protoTextButton,
+	text: "Tidy",
+	viewBounds: {left: 118, top: -19, right: 152, bottom: -6},
+	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
+	buttonClickScript: func() base:Run('ToggleTidy, []),
+};
+AddStepForm(newt.theForm, tidyButton);
+StepDeclare(newt.theForm, tidyButton, 'tidyButton);
+
+prefsButton := {
+	_proto: protoTextButton,
+	text: "Prefs",
+	viewBounds: {left: 158, top: -19, right: 194, bottom: -6},
+	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
+	buttonClickScript: func() base:Run('OpenPrefs, []),
+};
+AddStepForm(newt.theForm, prefsButton);
+
+logButton := {
+	_proto: protoTextButton,
+	text: "Log",
+	viewBounds: {left: 200, top: -19, right: 230, bottom: -6},
+	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
+	buttonClickScript: func() base:Run('OpenLog, []),
+};
+AddStepForm(newt.theForm, logButton);
+
+// Shows how the pen moves the page: "Drag" follows the pen, "Page" leaves it to the arrows.
+dragButton := {
+	_proto: protoTextButton,
+	text: "Drag",
+	viewBounds: {left: 236, top: -19, right: 270, bottom: -6},
+	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
+	buttonClickScript: func() base:Run('ToggleDrag, []),
+};
+AddStepForm(newt.theForm, dragButton);
+StepDeclare(newt.theForm, dragButton, 'dragButton);
+
+// ---- The address editor
+
+addressSlip := {
+	_proto: protoFloatNGo,
+	viewBounds: {left: 2, top: 14, right: 318, bottom: 130},
+	fApp: nil,
+	// Put the caret at the end of the address, ready for the keyboard.
+	ViewSetupDoneScript: func()
+		try
+			SetKeyView(addressInput, StrLen(addressInput.text))
+		onexception |evt.ex| do begin
+			fApp.fStage := "placing the caret";
+			fApp:Report("Address editor", CurrentException());
+		end,
+};
+
+// Three lines, so a long address shows whole. Return means Go here, not a new line.
+addressInput := {
+	viewClass: clParagraphView,
+	viewFlags: vVisible + vClickable + vStrokesAllowed + vGesturesAllowed + vCharsAllowed
+		+ vNumbersAllowed + vLettersAllowed + vPunctuationAllowed,
+	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfInset(1),
+	viewBounds: {left: 8, top: 8, right: 306, bottom: 50},
+	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
+	viewFont: editFont10,
+	textFlags: vSingleKeystrokes,
+	text: "",
+	viewSetupFormScript: func() self.text := Clone(fApp.fAddress),
+	ViewKeyDownScript: func(char, flags)
+		if Ord(char) = 13 or Ord(char) = 10 or Ord(char) = 3 then begin
+			fApp:Run('GoFromEditor, [self.text]);
+			true;
+		end
+		else nil,
+};
+AddStepForm(addressSlip, addressInput);
+StepDeclare(addressSlip, addressInput, 'addressInput);
+
+addressGo := {
+	_proto: protoTextButton,
+	text: "Go",
+	viewBounds: {left: 8, top: 58, right: 44, bottom: 72},
+	buttonClickScript: func() fApp:Run('GoFromEditor, [addressInput.text]),
+};
+AddStepForm(addressSlip, addressGo);
+
+addressClear := {
+	_proto: protoTextButton,
+	text: "Clear",
+	viewBounds: {left: 50, top: 58, right: 90, bottom: 72},
+	buttonClickScript: func()
+	begin
+		SetValue(addressInput, 'text, "");
+		SetKeyView(addressInput, 0);
+	end,
+};
+AddStepForm(addressSlip, addressClear);
+
+addressAdd := {
+	_proto: protoTextButton,
+	text: "Add to favorites",
+	viewBounds: {left: 96, top: 58, right: 190, bottom: 72},
+	buttonClickScript: func() fApp:Run('AddFavorite, [addressInput.text]),
+};
+AddStepForm(addressSlip, addressAdd);
+
+addressFavorites := {
+	_proto: protoStaticText,
+	text: "Favorites",
+	viewBounds: {left: 8, top: 78, right: 200, bottom: 90},
+	viewFont: ROM_fontSystem9Bold,
+};
+AddStepForm(addressSlip, addressFavorites);
+
+newt.theForm.addressSlip := addressSlip;
+
+// ---- The preferences slip
+
+prefsSlip := {
+	_proto: protoFloatNGo,
+	viewBounds: {left: 0, top: 60, right: 236, bottom: 312},
+	fApp: nil,
+	fCancelled: nil,
+	// Closing the slip keeps what was written in it; only Cancel does not.
+	ViewQuitScript: func()
+	begin
+		if not fCancelled then
+			fApp:Run('SavePrefs, [prefsHost.entryLine.text, prefsPort.entryLine.text, prefsHome.text,
+				prefsScroll.viewValue, prefsKey.text, prefsGamma.viewValue]);
+		nil;
+	end,
+};
+
+prefsHost := {
+	_proto: protoLabelInputLine,
+	label: "Mac address",
+	viewBounds: {left: 8, top: 8, right: 228, bottom: 30},
+	textSetup: func() Clone(fApp.fPrefs.host),
+};
+AddStepForm(prefsSlip, prefsHost);
+StepDeclare(prefsSlip, prefsHost, 'prefsHost);
+
+prefsPort := {
+	_proto: protoLabelInputLine,
+	label: "Port",
+	viewBounds: {left: 8, top: 34, right: 228, bottom: 56},
+	textSetup: func() fApp.fPrefs.port & "",
+};
+AddStepForm(prefsSlip, prefsPort);
+StepDeclare(prefsSlip, prefsPort, 'prefsPort);
+
+// The page that opens with the app; leave it empty to open with no page.
+prefsHomeLabel := {
+	_proto: protoStaticText,
+	text: "Home page",
+	viewBounds: {left: 8, top: 62, right: 228, bottom: 74},
+	viewFont: ROM_fontSystem9Bold,
+};
+AddStepForm(prefsSlip, prefsHomeLabel);
+
+prefsHome := {
+	viewClass: clParagraphView,
+	viewFlags: vVisible + vClickable + vStrokesAllowed + vGesturesAllowed + vCharsAllowed
+		+ vNumbersAllowed + vLettersAllowed + vPunctuationAllowed,
+	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfInset(1),
+	viewBounds: {left: 8, top: 76, right: 228, bottom: 108},
+	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
+	viewFont: editFont10,
+	text: "",
+	viewSetupFormScript: func() self.text := Clone(fApp.fPrefs.home),
+};
+AddStepForm(prefsSlip, prefsHome);
+StepDeclare(prefsSlip, prefsHome, 'prefsHome);
+
+// The key the proxy printed, if it asks for one; empty for a proxy without a key.
+// It is 24 characters with its dashes: too long for a labelled line, so it has a box of
+// two lines to itself.
+prefsKeyLabel := {
+	_proto: protoStaticText,
+	text: "Key",
+	viewBounds: {left: 8, top: 116, right: 228, bottom: 128},
+	viewFont: ROM_fontSystem9Bold,
+};
+AddStepForm(prefsSlip, prefsKeyLabel);
+
+prefsKey := {
+	viewClass: clParagraphView,
+	viewFlags: vVisible + vClickable + vStrokesAllowed + vGesturesAllowed + vCharsAllowed
+		+ vNumbersAllowed + vLettersAllowed + vPunctuationAllowed,
+	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfInset(1),
+	viewBounds: {left: 8, top: 130, right: 228, bottom: 162},
+	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
+	viewFont: editFont10,
+	text: "",
+	viewSetupFormScript: func() self.text := Clone(fApp.fPrefs.key),
+};
+AddStepForm(prefsSlip, prefsKey);
+StepDeclare(prefsSlip, prefsKey, 'prefsKey);
+
+// Checked: a long page grows as it is scrolled. Unchecked: it comes in parts, with < and >.
+prefsScroll := {
+	_proto: protoCheckbox,
+	text: "Scroll through long pages",
+	buttonValue: true,
+	viewBounds: {left: 8, top: 170, right: 228, bottom: 186},
+	viewSetupFormScript: func() self.viewValue := if fApp.fPrefs.scroll then true else nil,
+};
+AddStepForm(prefsSlip, prefsScroll);
+StepDeclare(prefsSlip, prefsScroll, 'prefsScroll);
+
+// How far the proxy lifts the mid-tones of pictures, which come out dark on the screen:
+// a gamma from 1.0 (as they are) to 2.0, sent with each picture request in tenths.
+prefsGammaLabel := {
+	_proto: protoStaticText,
+	text: "Lighten pictures",
+	viewBounds: {left: 8, top: 192, right: 228, bottom: 206},
+	viewFont: ROM_fontSystem9,
+	ShowGamma: func(tenths)
+		SetValue(self, 'text, "Lighten pictures: " & fApp.logic:GammaText(tenths)),
+	viewSetupFormScript: func()
+		self.text := "Lighten pictures: " & fApp.logic:GammaText(fApp.logic:GammaTenths(fApp.fPrefs.gamma)),
+};
+AddStepForm(prefsSlip, prefsGammaLabel);
+StepDeclare(prefsSlip, prefsGammaLabel, 'prefsGammaLabel);
+
+prefsGamma := {
+	_proto: protoSlider,
+	viewBounds: {left: 8, top: 208, right: 228, bottom: 218},
+	minValue: 10,
+	maxValue: 20,
+	viewSetupFormScript: func()
+		self.viewValue := fApp.logic:GammaTenths(fApp.fPrefs.gamma),
+	ChangedSlider: func() prefsGammaLabel:ShowGamma(viewValue),
+	TrackSlider: func() prefsGammaLabel:ShowGamma(viewValue),
+};
+AddStepForm(prefsSlip, prefsGamma);
+StepDeclare(prefsSlip, prefsGamma, 'prefsGamma);
+
+prefsCancel := {
+	_proto: protoTextButton,
+	text: "Cancel",
+	viewBounds: {left: 8, top: 228, right: 52, bottom: 242},
+	buttonClickScript: func()
+	begin
+		fCancelled := true;
+		fApp:CloseSlip();
+	end,
+};
+AddStepForm(prefsSlip, prefsCancel);
+
+newt.theForm.prefsSlip := prefsSlip;
