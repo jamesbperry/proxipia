@@ -130,6 +130,23 @@ ProxLogic := {
 	RequestLine: func(verb, number, text)
 		verb & " " & number & " " & self:Trim(text) & "\n",
 
+	// The Menu button's items; MenuAction must keep to the same order.
+	MenuItems: func(tidying, dragging)
+		[self:MenuItem("Clean up", tidying), self:MenuItem("Drag to scroll", dragging),
+			'pickSeparator, "Settings", "Log"],
+
+	// $\uFC0B is the check mark.
+	MenuItem: func(text, marked)
+		if marked then {item: text, mark: $\uFC0B} else text,
+
+	// The app's method for an item of MenuItems, or nil.
+	MenuAction: func(index)
+		if index = 0 then 'ToggleTidy
+		else if index = 1 then 'ToggleDrag
+		else if index = 3 then 'OpenPrefs
+		else if index = 4 then 'OpenLog
+		else nil,
+
 	// History: pages, newest last; the last is on screen. Each is {url, part, y, x}:
 	// the part at the top of the screen and how far down it (see Place).
 	Visit: func(history, url, limit)
@@ -627,8 +644,8 @@ ProxLogic := {
 		if not code then "Stopped."
 		else if code = -60501 then "No Internet setup was found. Set one up in Internet Setup."
 		else if code = -60504 or code = -60505 then "The network connection could not be made."
-		else if code <= -60751 and code >= -60815 then "The proxy's name could not be looked up. Try its numeric address in Prefs."
-		else if code = -60010 then "The proxy did not answer. Check its address in Prefs and that it was started with --host 0.0.0.0."
+		else if code <= -60751 and code >= -60815 then "The proxy's name could not be looked up. Try its numeric address in Settings."
+		else if code = -60010 then "The proxy did not answer. Check its address in Settings and that it was started with --host 0.0.0.0."
 		else if code = -16005 then "The proxy took too long to answer."
 		else if code = -16009 or code = -16013 then "The proxy closed the connection."
 		else "Network error " & code & ".",

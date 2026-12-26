@@ -137,10 +137,10 @@ Help > Install Essentials provides both.
    (envelope) button, and choose Delete.
 3. Drag `Proxipia.pkg` onto the Einstein window.
 4. Open Proxipia. A fresh install already targets 127.0.0.1, port 8081. If the proxy has a
-   key, open Prefs, enter it under Key, and close Prefs.
+   key, open Menu > Settings, enter it under Key, and close Settings.
 
 **On a MessagePad.** Start the proxy with `bin/proxy --host 0.0.0.0`, install the package
-with your usual package installer, and enter the host's address in Prefs.
+with your usual package installer, and enter the host's address in Settings.
 
 ## 5. Pitfalls
 

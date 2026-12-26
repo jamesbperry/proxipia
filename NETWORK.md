@@ -134,13 +134,13 @@ The host's address on the home network, from the host:
     ipconfig getifaddr en0
 
 Reserve both addresses on your home router (a DHCP reservation). The firewall rule and the
-Newton's Prefs refer to the host's address, and the proxy's `--allow-client` option refers
+Newton's Settings refer to the host's address, and the proxy's `--allow-client` option refers
 to the router's.
 
 ## 5. Test with the firewall open
 
 Start the proxy so that the network can reach it (see "Quick start" in the
-[README](README.md#quick-start)), enter the host's address in the Newton's Prefs, and load
+[README](README.md#quick-start)), enter the host's address in the Newton's Settings, and load
 a page from the guest network.
 
 If this fails, the firewall is not yet the cause. Check the Log in the Newton app, and the

@@ -5,7 +5,7 @@ when a page fails to load or renders incorrectly.
 
 ## Start with the logs
 
-- **In the app, tap Log.** It records each step of recent requests, including the
+- **In the app, tap Menu, then Log.** It records each step of recent requests, including the
   underlying error when one occurs. In Einstein, File > Screenshot saves a copy.
 - **On the host, check the proxy's output.** The proxy logs every request, the size of the
   reply and the time taken. To capture it to a file:
@@ -17,7 +17,7 @@ when a page fails to load or renders incorrectly.
 | Message | Cause | Resolution |
 |---|---|---|
 | "This proxy asks for a key, and the request did not have the right one." | The proxy has a key, and the app has none or a different one. | Compare the contents of `~/.proxipia/key` with **Prefs > Key**. |
-| "The proxy does not have the key written in Prefs. Nothing was sent to it." | The app has a key, and the proxy has none or a different one. | Confirm that the proxy printed "the Newton port asks for the key in ..." at startup. |
+| "The proxy does not have the key written in Settings. Nothing was sent to it." | The app has a key, and the proxy has none or a different one. | Confirm that the proxy printed "the Newton port asks for the key in ..." at startup. |
 | "The reply was not the proxy's own, or was changed on the way. It was not used." | The reply failed its integrity check. Either it was modified in transit, or the app and the proxy were built from different versions. | Rebuild and restart the proxy, rebuild and reinstall the app, then retry. |
 | "This site wants to check that a person is reading" | The site returned a bot challenge. | The proxy has opened the challenge in its browser. Complete it, run `bin/browser hide`, and reload the page. |
 | A blank page, or "(This page has no text.)" | The site returned something other than the expected page. | Run `bin/browser show` and open the same URL in a new tab to see what the site is serving. |

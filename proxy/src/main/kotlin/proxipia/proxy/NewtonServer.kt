@@ -190,7 +190,7 @@ class NewtonServer(
 
         fun gamma(tenths: Int?): Double = (tenths ?: DEFAULT_GAMMA_TENTHS).coerceIn(10, 20) / 10.0
 
-        const val REFUSED = "This proxy asks for a key, and the request did not have the right one. Write the proxy's key in Prefs."
+        const val REFUSED = "This proxy asks for a key, and the request did not have the right one. Write the proxy's key in Settings."
 
         // Null to refuse. With a key, only "auth TAG REQUEST" with a tag that proves it passes.
         fun request(received: String, handshake: Handshake, keyed: Boolean): String? {

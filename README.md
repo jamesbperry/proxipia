@@ -8,7 +8,7 @@ TLS, then translates the page into a compact layout the Newton can draw: heading
 tables, links and 16-gray images.
 
 <p>
-<img src="docs/img/nytimes.png" width="250" alt="The New York Times front page in Proxipia">
+<img src="docs/img/nytimes-arts.png" width="250" alt="The New York Times Arts section in Proxipia">
 <img src="docs/img/wikipedia-apple-newton.png" width="250" alt="A Wikipedia article in Proxipia">
 <img src="docs/img/npr-art-design.png" width="250" alt="NPR's Art &amp; Design section in Proxipia">
 </p>
@@ -59,7 +59,7 @@ Install the package, removing any earlier version first.
 **In Einstein on the same machine**, the app works as installed: it targets 127.0.0.1,
 port 8081.
 
-**On a MessagePad**, enter the host's IP address under **Prefs > Proxy address**, and
+**On a MessagePad**, enter the host's IP address under **Menu > Settings > Proxy address**, and
 start the proxy so that it accepts that device:
 
     bin/proxy --host 0.0.0.0 --allow-client NEWTON_ADDRESS
@@ -71,15 +71,14 @@ network. On any network you do not fully control, [set a key](#security) first.
 
 It behaves like any browser. What is specific to Proxipia:
 
-- **Scrolling.** Use the Newton's scroll arrows. With the **Drag** button active, the pen
-  also drags the page, including sideways across wide tables. Tap the button to switch to
-  **Page**, which leaves scrolling to the arrows. The up arrow in the button bar jumps to
-  the top.
+- **Scrolling.** Use the Newton's scroll arrows. With **Menu > Drag to scroll** checked,
+  the pen also drags the page, including sideways across wide tables. The up arrow in the
+  button bar jumps to the top.
 - **Long pages** arrive in parts. By default the next part is appended as you approach
-  the end; **Prefs > Scroll through long pages** switches to `<` and `>` buttons.
-- **Prefs > Lighten pictures** adjusts image gamma from 1.0 to 2.0. Photographs tend to
+  the end; **Settings > Scroll through long pages** switches to `<` and `>` buttons.
+- **Settings > Lighten pictures** adjusts image gamma from 1.0 to 2.0. Photographs tend to
   render dark on the Newton's display; the setting applies to images loaded afterwards.
-- **Tidy** hides unwanted parts of a site. See [Clean-up rules](#clean-up-rules).
+- **Menu > Clean up** hides unwanted parts of a site. See [Clean-up rules](#clean-up-rules).
 
 ## Running the proxy
 
@@ -118,7 +117,7 @@ to your Newton and protects replies from tampering.
 
     bin/proxy --new-key          # prints a key such as  k7mq-x3hf-2abc-9wzt-p4de
 
-Enter the key under **Prefs > Key**; dashes, spaces and case are ignored. It is stored in
+Enter the key under **Menu > Settings > Key**; dashes, spaces and case are ignored. It is stored in
 `~/.proxipia/key` and required from then on (`--no-key` skips it for one run). With a key:
 
 - **Mutual authentication.** Each side proves it holds the key before the other proceeds.
@@ -180,9 +179,9 @@ script in this repository by following it.
 
 ## Clean-up rules
 
-When a page only needs a few elements removed, such as a cookie banner, tap **Tidy**. The
-page reloads with an `[x]` beside each block; tapping one hides that block on that site
-permanently.
+When a page only needs a few elements removed, such as a cookie banner, choose
+**Menu > Clean up**. The page reloads with an `[x]` beside each block; tapping one hides
+that block on that site permanently. Tap **Done** to finish.
 
 Rules are stored in `~/.proxipia/rules.txt`, one per line as `site##rule`, where a rule is
 a CSS selector or `:text(some phrase)`.

@@ -106,7 +106,7 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
   `~/Newton/Einstein/717006`) is separate and only they can operate it; packages for them
   to install go in `~/Newton`. Look up error numbers in the skill's `errors.md` and
   `references/nie/nie-2.0/03-ref-constants-errors.md`.
-- Pictures of Prefs show the proxy's key: blank it out in anything meant to be shared.
+- Pictures of Settings (Menu > Settings) show the proxy's key: blank it out in anything meant to be shared.
 
 ### Rules
 

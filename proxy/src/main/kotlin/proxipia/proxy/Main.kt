@@ -334,7 +334,7 @@ fun main(args: Array<String>) {
     if (config.newtonPort > 0) {
         val keyPath = java.nio.file.Path.of(config.keyFile)
         if (config.newKey) {
-            println("Proxipia: new key for the Newton app. Write it in Prefs there, under Key:\n\n    ${SharedKey.create(keyPath)}\n")
+            println("Proxipia: new key for the Newton app. Write it in Settings there, under Key:\n\n    ${SharedKey.create(keyPath)}\n")
         }
         val key = if (config.noKey) null else SharedKey.load(keyPath)
         println(if (key != null) "Proxipia: the Newton port asks for the key in ${config.keyFile}" else "Proxipia: the Newton port asks for no key")

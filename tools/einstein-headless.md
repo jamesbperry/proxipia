@@ -34,7 +34,7 @@ Its data lives in `~/.proxipia/einstein` (override with `NEWTON_HOME`): a link t
 (`~/Newton/Einstein/717006`, or `NEWTON_ROM`), `Einstein.rex` from the source tree, and
 `flash`, the Newton's storage. On first start the flash is copied from the Einstein
 desktop app's (`~/Library/Preferences/robowerk.com/einstein/internal.flash`), so the
-headless Newton begins with the same Newton Internet Enabler configuration, Prefs and key.
+headless Newton begins with the same Newton Internet Enabler configuration, settings and key.
 From then on the two are independent. `bin/newton reset` takes a fresh copy.
 
 ## Usage
@@ -77,8 +77,8 @@ matters. `open` and `go` are the two commands that verify their own result.
 - **`sheet`** places screenshots side by side for review, and **`double`** enlarges one.
   Both need only Python.
 - `NEWTON_TRACE=FOLDER bin/newton open` saves every screen that `open` examined.
-- The headless Newton starts with the Einstein app's Prefs, so the home page set there
-  loads on every `open`. Screenshots of Prefs show the key: redact it before sharing.
+- The headless Newton starts with the Einstein app's settings, so the home page set there
+  loads on every `open`. Screenshots of Settings show the key: redact it before sharing.
 
 ## The test suite
 
@@ -115,14 +115,15 @@ In Newton pixels, for Proxipia as it opens (320 x 480):
 |---|---|
 | Address bar (opens the editor) | 160 29 |
 | Reload arrow | 302 29 |
-| Back, Tidy, Prefs, Log, Drag, top of page | 45, 135, 176, 214, 253, 285 at y 422 |
+| Back, Done (clean-up mode only), Menu, top of page | 45, 204, 249, 285 at y 422 |
+| Menu: Clean up, Drag to scroll, Settings, Log | x 180 at y 377, 390, 409, 422 |
 | The app's close box | 308 424 |
 | Scroll arrows, up and down | 309 446, 309 466 |
 | Address editor: Go, Clear, Add to favorites | 30, 72, 147 at y 79 |
 | Address editor: favorites, first to third | y 112, 129, 147 (name at x 60, its `x` at x 300) |
 | Address editor: close box | 312 172 |
-| Prefs: close box (keeps), Cancel | 269 303, 72 295 |
-| Prefs: Lighten slider | x 50 (1.0) to 266 (2.0) at y 271; a drag must start on the knob |
+| Settings: close box (keeps), Cancel | 269 303, 72 295 |
+| Settings: Lighten slider | x 50 (1.0) to 266 (2.0) at y 271; a drag must start on the knob |
 | An alert's close box | 246 275 |
 | Connect slip: Connect, close | 217 279, 257 279 |
 | Ethernet card slip: close | 247 177 |

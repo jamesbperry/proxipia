@@ -52,6 +52,7 @@ newt.theForm := {
 	fAddress: "",       // what the address bar stands for: an address or search words
 	fShown: nil,        // the address bar's {secure, text}
 	fPagerShown: true,  // whether the < and > buttons are showing
+	fDoneShown: true,   // whether the Done button is showing
 	fHistory: nil,
 	fKept: nil,         // the page left for this one, as it was left: {url, page, parts, x, y}
 	fBack: nil,         // true while the page on its way was asked for with Back
@@ -100,6 +101,7 @@ newt.theForm := {
 		self.fShown := {secure: nil, text: ""};
 		self.fParts := [];
 		self.fPagerShown := true;
+		self.fDoneShown := true;
 		self.fHistory := [];
 		self.fKept := [];
 		self.fLog := [];
@@ -112,7 +114,7 @@ newt.theForm := {
 	ViewSetupDoneScript: func()
 	begin
 		self:UpdatePager();
-		SetValue(dragButton, 'text, if fPrefs.drag then "Drag" else "Page");
+		self:UpdateDone();
 		if StrLen(fPrefs.home) > 0 then AddDeferredSend(self, 'GoHome, nil);
 	end,
 
@@ -333,7 +335,6 @@ newt.theForm := {
 	begin
 		fPrefs.drag := not fPrefs.drag;
 		EntryChangeXmit(fPrefs, nil);
-		SetValue(dragButton, 'text, if fPrefs.drag then "Drag" else "Page");
 	end,
 
 
@@ -392,7 +393,7 @@ newt.theForm := {
 		pageView:SetOrigin(was.x, was.y);
 		self:MoveTo(was.y);
 		self:SetAddress(fPage.url);
-		SetValue(tidyButton, 'text, "Tidy");
+		self:UpdateDone();
 		self:ShowStatus();
 		AddDeferredSend(self, 'Continue, nil);
 	end,
@@ -649,6 +650,22 @@ newt.theForm := {
 		nil;
 	end,
 
+	// Done is for clean-up mode only.
+	UpdateDone: func()
+	begin
+		local want := fPage and fPage.edit;
+		if want and not fDoneShown then doneButton:Show()
+		else if fDoneShown and not want then doneButton:Hide();
+		fDoneShown := if want then true else nil;
+	end,
+
+	MenuPick: func(index)
+	begin
+		local action := logic:MenuAction(index);
+		if action then Perform(self, action, []);
+		nil;
+	end,
+
 	// < and > are for page mode only.
 	UpdatePager: func()
 	begin
@@ -760,7 +777,7 @@ newt.theForm := {
 		fStage := "showing the address";
 		self:SetAddress(page.url);
 		fStage := "showing the status";
-		SetValue(tidyButton, 'text, if page.edit then "Done" else "Tidy");
+		self:UpdateDone();
 		self:ShowStatus();
 	end,
 
@@ -1197,7 +1214,7 @@ newt.theForm := {
 	begin
 		if not fBusy or request <> fRequest then return nil;
 		self:CloseEndpoint();
-		self:NetFailed("The proxy does not have the key written in Prefs. Nothing was sent to it.");
+		self:NetFailed("The proxy does not have the key written in Settings. Nothing was sent to it.");
 	end,
 
 	SendRequest: func()
@@ -1568,44 +1585,35 @@ nextButton := {
 AddStepForm(newt.theForm, nextButton);
 StepDeclare(newt.theForm, nextButton, 'nextButton);
 
-tidyButton := {
+doneButton := {
 	_proto: protoTextButton,
-	text: "Tidy",
-	viewBounds: {left: 118, top: -19, right: 152, bottom: -6},
+	text: "Done",
+	viewBounds: {left: 186, top: -19, right: 222, bottom: -6},
 	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
 	buttonClickScript: func() base:Run('ToggleTidy, []),
 };
-AddStepForm(newt.theForm, tidyButton);
-StepDeclare(newt.theForm, tidyButton, 'tidyButton);
+AddStepForm(newt.theForm, doneButton);
+StepDeclare(newt.theForm, doneButton, 'doneButton);
 
-prefsButton := {
-	_proto: protoTextButton,
-	text: "Prefs",
-	viewBounds: {left: 158, top: -19, right: 194, bottom: -6},
+// The items are made at each tap, so that their marks are current.
+menuButton := {
+	_proto: protoPopupButton,
+	text: "Menu",
+	viewBounds: {left: 228, top: -19, right: 270, bottom: -6},
 	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
-	buttonClickScript: func() base:Run('OpenPrefs, []),
+	popup: [],
+	ButtonClickScript: func()
+	begin
+		self.popup := base.logic:MenuItems(base.fPage and base.fPage.edit, base.fPrefs.drag);
+		inherited:ButtonClickScript();
+	end,
+	PickActionScript: func(index)
+	begin
+		inherited:PickActionScript(index);
+		base:Run('MenuPick, [index]);
+	end,
 };
-AddStepForm(newt.theForm, prefsButton);
-
-logButton := {
-	_proto: protoTextButton,
-	text: "Log",
-	viewBounds: {left: 200, top: -19, right: 230, bottom: -6},
-	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
-	buttonClickScript: func() base:Run('OpenLog, []),
-};
-AddStepForm(newt.theForm, logButton);
-
-// "Drag" follows the pen; "Page" leaves moving to the arrows.
-dragButton := {
-	_proto: protoTextButton,
-	text: "Drag",
-	viewBounds: {left: 236, top: -19, right: 270, bottom: -6},
-	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
-	buttonClickScript: func() base:Run('ToggleDrag, []),
-};
-AddStepForm(newt.theForm, dragButton);
-StepDeclare(newt.theForm, dragButton, 'dragButton);
+AddStepForm(newt.theForm, menuButton);
 
 // Newton's fonts have no arrows, so it is drawn.
 topButton := {

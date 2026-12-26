@@ -153,6 +153,16 @@ try
 	call Check with ("picture request", L:RequestLine("img", L:PictureNumber(250, 10), "https://a.com/b.jpg"), "img 250,10 https://a.com/b.jpg\n");
 	call Check with ("gamma text", L:GammaText(15), "1.5");
 	call Check with ("gamma text whole", L:GammaText(20), "2.0");
+	call Check with ("menu length", Length(L:MenuItems(nil, nil)), 5);
+	call Check with ("menu plain item", L:MenuItems(nil, true)[0], "Clean up");
+	call Check with ("menu marked item", L:MenuItems(nil, true)[1].item, "Drag to scroll");
+	call Check with ("menu mark", L:MenuItems(true, nil)[0].mark, $\uFC0B);
+	call Check with ("menu settings", L:MenuItems(true, true)[3], "Settings");
+	call Check with ("menu action tidy", L:MenuAction(0), 'ToggleTidy);
+	call Check with ("menu action drag", L:MenuAction(1), 'ToggleDrag);
+	call Check with ("menu action separator", L:MenuAction(2), nil);
+	call Check with ("menu action settings", L:MenuAction(3), 'OpenPrefs);
+	call Check with ("menu action log", L:MenuAction(4), 'OpenLog);
 	call Check with ("sha1 empty", L:HexOf(L:Sha1([])), "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709");
 	call Check with ("sha1 abc", L:HexOf(L:Sha1(L:PlainBytes("abc"))), "A9993E364706816ABA3E25717850C26C9CD0D89D");
 	call Check with ("sha1 two blocks", L:HexOf(L:Sha1(L:PlainBytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))), "84983E441C3BD26EBAAE4AA1F95129E5E54670F1");

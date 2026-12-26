@@ -22,7 +22,7 @@ captured from the app running in the headless emulator (`bin/newton`,
   three side by side and `width="300"` suits a table cell.
 - **Look at every picture** before using it, and check each sentence against it. A command
   that says `ok` was sent; it does not mean the Newton did what you meant.
-- **The key:** a picture of Prefs shows the proxy's key. Paint over it (the field is at
+- **The key:** a picture of Settings shows the proxy's key. Paint over it (the field is at
   50,190 to 270,221 on the 320 x 480 screen) before the picture goes anywhere.
 - **Choosing a page:** `bin/site-snap URL FOLDER quick` writes `outline.txt`, the page as
   the Newton gets it, without touching the Newton. Use it to find a page where what you

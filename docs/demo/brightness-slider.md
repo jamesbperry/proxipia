@@ -3,7 +3,7 @@
 **Proxipia's "Lighten pictures" control, running on a Newton MessagePad 2100.**
 
 A MessagePad's display has sixteen grays and only a faint backlight. A photograph that
-looks balanced on a modern display arrives there dark and heavy. Proxipia's Prefs includes
+looks balanced on a modern display arrives there dark and heavy. Proxipia's Settings include
 a slider to compensate: every image loaded after you adjust it has its mid-tones lifted
 before it is sent to the Newton.
 
@@ -13,8 +13,8 @@ screen was read directly from the emulator's display memory.
 
 ## The slider
 
-Prefs > Lighten pictures runs from 1.0 (pictures as they are) to 2.0. In each picture
-below the slider was set, the page was loaded again, and Prefs was opened once more: the
+Settings > Lighten pictures runs from 1.0 (pictures as they are) to 2.0. In each picture
+below the slider was set, the page was loaded again, and Settings was opened once more: the
 photograph behind the slip is at the brightness the slider shows.
 
 | 1.0 | 1.5 | 2.0 |
@@ -23,11 +23,13 @@ photograph behind the slip is at the brightness the slider shows.
 
 Each setting is a real pen drag along the slider, sent to the Newton as digitizer samples:
 
-    bin/newton tap 176 422                  # Prefs
+    bin/newton tap 249 422                  # Menu
+    bin/newton tap 180 409                  # Settings
     bin/newton drag 160 271 46 271 600      # the knob, from 1.5 down to 1.0
-    bin/newton tap 269 303                  # close Prefs, which keeps the setting
+    bin/newton tap 269 303                  # close Settings, which keeps the setting
     bin/newton tap 302 29                   # load the page again
-    bin/newton tap 176 422                  # Prefs again, for the picture
+    bin/newton tap 249 422                  # Menu, then Settings again, for the picture
+    bin/newton tap 180 409
     bin/newton shot prefs-10.png
 
 ## What it does to a photograph
@@ -51,7 +53,7 @@ display, which is why it is adjustable.
 
 ## How it works
 
-- The slider holds a gamma in tenths, 10 to 20, in the app's Prefs.
+- The slider holds a gamma in tenths, 10 to 20, in the app's settings.
 - Each picture request carries it: `img WIDTH,GAMMA URL`.
 - The proxy applies the curve, reduces the image to sixteen grays and sends a Newton
   bitmap. The Newton does no image processing.
@@ -65,4 +67,4 @@ display, which is why it is adjustable.
     bin/newton shot photo.png               # the screen, 320 x 480, sixteen grays
 
 `bin/newton` drives a headless build of the Einstein emulator: see
-`tools/einstein-headless.md`. The key in the Prefs pictures has been blanked out.
+`tools/einstein-headless.md`. The key in the Settings pictures has been blanked out.
