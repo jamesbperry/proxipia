@@ -25,6 +25,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.Collections
+import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 fun Config.allows(address: String?): Boolean {
@@ -52,6 +53,9 @@ data class Config(
     // The key the Newton app must prove it has; made at the first start that needs one.
     val keyFile: String = System.getProperty("user.home") + "/.proxipia/key",
     val newKey: Boolean = false,
+    // --pair: make a new key and give it to a Newton that asks, once a code it shows is
+    // typed here.
+    val pair: Boolean = false,
     // Pages laid out by hand for the Newton (SiteScripts.kt).
     val sitesDir: java.io.File = java.io.File("sites"),
     val rulesFile: String = System.getProperty("user.home") + "/.proxipia/rules.txt",
@@ -83,6 +87,10 @@ made and printed at the first start.
   --allow-client ADDR only this machine and this address may use the proxy (repeatable)
   --new-key           replace the key with a new one and print it
                       (kept in ~/.proxipia/key; --key-file FILE to move it)
+  --pair              make a new key and give it to the Newton app without writing it
+                      out: enter the proxy's address there and tap Pair, then type here
+                      the six-digit code the Newton shows. Ends after one Newton, or
+                      ten minutes
   --rules FILE        clean-up rules file (default ~/.proxipia/rules.txt)"""
 
         fun parse(args: Array<String>): Config {
@@ -105,6 +113,7 @@ made and printed at the first start.
                     "--attach" -> c = c.copy(attachUrl = value())
                     "--allow-client" -> c = c.copy(clients = c.clients + value())
                     "--new-key" -> c = c.copy(newKey = true)
+                    "--pair" -> c = c.copy(pair = true)
                     "--no-key" -> fail("--no-key is gone: use --local (this machine, no key) or --unsecure (the network, no key)")
                     "--key-file" -> c = c.copy(keyFile = value())
                     "--rules" -> c = c.copy(rulesFile = value())
@@ -123,6 +132,8 @@ made and printed at the first start.
         fun conflict(c: Config): String? = when {
             c.local && c.unsecure -> "--local and --unsecure cannot be combined"
             c.local && c.host != null -> "--local and --host cannot be combined"
+            c.pair && !c.keyed -> "--pair cannot be combined with --local or --unsecure, which use no key"
+            c.pair && c.port <= 0 -> "--pair needs the Newton port"
             c.newKey && !c.keyed -> "--new-key cannot be combined with --local or --unsecure, which use no key"
             c.port <= 0 && c.devPort == null -> "--port 0 leaves nothing to serve without --development"
             else -> null
@@ -351,9 +362,9 @@ fun networkAddresses(): List<String> = runCatching {
 
 // What to write in the Newton app's Settings.
 fun settingsLine(addresses: List<String>, port: Int): String = when (addresses.size) {
-    0 -> "Proxipia: no network address was found for the Newton's Settings; the port is $port"
-    1 -> "Proxipia: in the Newton's Settings, enter Proxy address ${addresses[0].substringBefore(' ')} and Port $port"
-    else -> "Proxipia: in the Newton's Settings, enter Port $port and the Proxy address on the Newton's network:\n" +
+    0 -> "Proxipia: No network address was found for the Newton's Settings; the port is $port"
+    1 -> "Proxipia: In the Newton's Settings, enter Proxy address ${addresses[0].substringBefore(' ')} and Port $port"
+    else -> "Proxipia: In the Newton's Settings, enter Port $port and the Proxy address on the Newton's network:\n" +
         addresses.joinToString("\n") { "    $it" }
 }
 
@@ -365,38 +376,55 @@ fun main(args: Array<String>) {
         attachUrl = config.attachUrl,
         sites = SiteScripts(config.sitesDir),
         startBrowser = {
-            println("Proxipia: starting the browser (bin/browser ${config.browser} --hidden)")
+            println("Proxipia: Starting the browser (bin/browser ${config.browser} --hidden)")
             runCatching { ProcessBuilder("bin/browser", config.browser, "--hidden").inheritIO().start().waitFor() == 0 }.getOrDefault(false)
         },
     )
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { renderer.close() } })
-    println("Proxipia: pages are read through the browser at ${config.attachUrl}")
-    if (config.clients.isNotEmpty()) println("Proxipia: only this machine and ${config.clients.joinToString()} may connect")
-    println("Proxipia: looking for the browser...")
+    println("Proxipia: Pages are read through the browser at ${config.attachUrl}")
+    if (config.clients.isNotEmpty()) println("Proxipia: Only this machine and ${config.clients.joinToString()} may connect")
+    println("Proxipia: Looking for the browser...")
     runBlocking { renderer.warmUp() }
     val images = ImageService(renderer)
     val rules = RuleStore(java.nio.file.Path.of(config.rulesFile))
     if (config.port > 0) {
         val keyPath = java.nio.file.Path.of(config.keyFile)
-        if (config.newKey) {
-            println("Proxipia: new key for the Newton app. Write it in Settings there, under Key:\n\n    ${SharedKey.create(keyPath)}\n")
+        // --pair always makes a new key, and does not print it: the Newton gets it by
+        // pairing, and a Newton paired before has to pair again.
+        if (config.pair) {
+            SharedKey.create(keyPath)
+            println("Proxipia: Made a new key for the Newton app. A Newton that had the old one must pair again.")
+        } else if (config.newKey) {
+            println("Proxipia: New key for the Newton app. Write it in Settings there, under Key:\n\n    ${SharedKey.create(keyPath)}\n")
         }
         if (config.keyed && !java.nio.file.Files.exists(keyPath)) {
-            println("Proxipia: made a key for the Newton app. Write it in Settings there, under Key:\n\n    ${SharedKey.create(keyPath)}\n")
+            println("Proxipia: Made a key for the Newton app. Write it in Settings there, under Key:\n\n    ${SharedKey.create(keyPath)}\n")
         }
         val key = if (config.keyed) SharedKey.load(keyPath) ?: error("the key in ${config.keyFile} cannot be read") else null
         println(
             when {
-                key != null -> "Proxipia: the Newton port asks for the key in ${config.keyFile}"
+                key != null -> "Proxipia: The Newton port asks for the key in ${config.keyFile}"
                 config.local -> "Proxipia: --local: the Newton port asks for no key and serves this machine only"
                 else -> "Proxipia: WARNING: --unsecure: the Newton port asks for no key. Anyone who can reach it can read\n" +
                     "          every site its browser is signed in to." +
                     if (config.clients.isEmpty()) " Use --allow-client to name the Newton." else ""
             },
         )
-        NewtonServer(NewtonService(config, renderer, images, rules), key) { config.allows(it) }.start(config.newtonHost, config.port)
+        val pairing = if (config.pair) {
+            val text = java.nio.file.Files.readString(keyPath).trim()
+            if (!PairMath.sendable(text)) error("the key in ${config.keyFile} cannot be sent by pairing: it must be at most ${PairMath.KEY_CHARS} plain characters with no spaces")
+            Pairing(text)
+        } else null
+        NewtonServer(NewtonService(config, renderer, images, rules), key, { config.allows(it) }, pairing).start(config.newtonHost, config.port)
         println("Proxipia: Newton app port ${config.newtonHost}:${config.port}")
         println(settingsLine(if (config.newtonHost == "0.0.0.0") networkAddresses() else listOf(config.newtonHost), config.port))
+        if (pairing != null) {
+            println(
+                "Proxipia: Pairing. On the Newton, enter the address and port above, tap Pair and follow it.\n" +
+                    "          Then type here the six-digit code the Newton shows, and press Return.",
+            )
+            thread(name = "pairing", isDaemon = true) { pairing.listen(generateSequence(::readLine)) }
+        }
     }
     val devPort = config.devPort
     if (devPort == null) {
@@ -404,7 +432,7 @@ fun main(args: Array<String>) {
         Thread.currentThread().join()
         return
     }
-    println("Proxipia: development web port http://${Config.LOOPBACK}:$devPort/ (local only)")
+    println("Proxipia: Development web port http://${Config.LOOPBACK}:$devPort/ (local only)")
     embeddedServer(Netty, port = devPort, host = Config.LOOPBACK) {
         proxipia(config, renderer, images, rules)
     }.start(wait = true)

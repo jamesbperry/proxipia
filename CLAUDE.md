@@ -6,7 +6,8 @@ browser app (`newton/`). See `README.md` for what each does and how to run it.
 - Don't push unless told to. Commit only when asked.
 - Proxy: `./gradlew build` builds and runs the tests. `bin/proxy` with no options serves
   the network and requires the key (made at the first start); `--local` is this machine
-  with no key, `--unsecure` the network with no key. `--development` opens the local web
+  with no key, `--unsecure` the network with no key. `--pair` makes a new key and gives it to a Newton
+  that asks for it (`Pairing.kt`), once the code the Newton shows is typed at the proxy. `--development` opens the local web
   port that `bin/site-*` and the simulator need.
 
 ## Site scripts
@@ -50,8 +51,19 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
   argument as a pointer to a pointer to the Ref and reads objects by their headers, as
   the comments in `sha1.c` say; that layout is from Apple's `objects.h`, not from the
   manuals in the skill.
-- `newton/tests/*.newt`: newt64 tests for `logic.ns`. `newton/tests/native-check.ns` is run
-  on the Newton by `test-emulator.sh` and checks the machine code against the NewtonScript.
+- `newton/native/x25519.c`: X25519 for pairing, built the same way into
+  `ProxLogic.nativeX25519(out, number, point)` (three 32-byte binary objects). There is no
+  NewtonScript version: without the slot the app offers no Pair button. It uses 13-bit
+  limbs so that every product fits the plain 32-bit multiply: Einstein does not run the
+  long multiplies (UMULL and its kin), which a StrongARM has, and `native-blob.py` refuses
+  them. The compiler also makes one out of a loop whose turns it can count by dividing, so
+  a refusal there means rewriting the loop. `native-blob.py` fills in calls between
+  functions of the same file; anything else that needs relocating it still refuses.
+- `newton/tests/*.newt`: newt64 tests for `logic.ns`. `newton/tests/native-check.ns` and
+  `native-check-x25519.ns` are run on the Newton by `test-emulator.sh`: the first checks
+  the SHA-1 machine code against the NewtonScript, the second X25519 against RFC 7748.
+  Each is one line sent through `bin/newton ns`, which takes about 2000 characters at
+  most: a longer one fails there as a syntax error (-48601), and crashes newt64.
 - `tools/newton-build.sh`, `tools/toolkit/`: package builder (prelude, `AddStepForm` and
   `StepDeclare`, epilogue).
 
@@ -80,6 +92,16 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
   with a shift failed wherever a method used it: `vVisible` in the page's divider did. The
   shift-defined constants in `tools/toolkit/prelude.ns` are now written as numbers; never use
   a shift in code for the Newton (multiply or `div` instead).
+- Known and not understood: the same source can fail in Einstein depending on where
+  newt64 happens to put things in the package. With a function's literals lying across a
+  4 KB boundary of the package file (seen with `Layout`'s, the fourth literal first on
+  the new page), the first page shown after opening failed with -48411 ("expected a
+  function", the value a view) in `ShowReply` at "page laid out". Later calls worked, and
+  the literals read back right. Moving everything by 40 bytes cured it; the same crossing
+  one page later failed again, and with the sixth literal first on the page it worked.
+  Whether a MessagePad does the same is not known. If a build fails oddly in Einstein and
+  the source looks right, add a few bytes anywhere in the source and try again before
+  hunting further.
 - `newton/tests/probe.ns` is a probe app for the Newton or Einstein: it runs small pieces of
   code and lists which fail there. Build it like `build.sh` does, with `logic.ns` in front.
 - newt64 is at `~/src/NEWT64/build/newt64` (both scripts default to it; override with `NEWT64`).
@@ -110,7 +132,7 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
   `~/Newton/Einstein/717006`) is separate and only they can operate it; packages for them
   to install go in `~/Newton`. Look up error numbers in the skill's `errors.md` and
   `references/nie/nie-2.0/03-ref-constants-errors.md`.
-- Pictures of Settings (Menu > Settings) show the proxy's key: blank it out in anything meant to be shared.
+- Pictures of the Advanced slip (Menu > Settings > Advanced) show the proxy's key: blank it out in anything meant to be shared.
 
 ### Rules
 
@@ -145,7 +167,17 @@ bytes (`SharedKey.replyTag`, `ReplyTag` in `logic.ns`): HMAC-SHA1 over the bytes
 `GotAll` before it unflattens anything, which is the work the machine code is for. A
 refusal is tagged too. App and proxy must change together when this does. The app's nonce
 (`logic:Nonce`) starts with a count of the app's openings, kept in Prefs (`opens`) and
-saved once per opening, and a count of requests since, so it never repeats. newt64 has no `Bxor` (a Newton does), so the tests define one. The frames
+saved once per opening, and a count of requests since, so it never repeats.
+Pairing is two more lines, taken without a key while the proxy is in pair mode
+(`PairMath` and `Pairing` in `Pairing.kt`; `PairCommit`, `PairCode`, `PairOpen` in
+`logic.ns`; the same known values in both sides' tests): `pair1 COMMIT`, a SHA-1 that
+fixes the Newton's X25519 public value without showing it, answered by the proxy's public
+value as 64 hex digits (zeros when it is not pairing); then `pair2 PUBLIC`, answered, once
+the six-digit code both sides work out from the two values has been typed at the proxy,
+by 121 characters: `K`, the key (40 characters, spaces after it) XORed with HMAC-SHA1
+under the shared secret as 80 hex digits, and a 40-digit tag over those; or `N` and
+zeros. The Newton's secret number comes from pen positions and their times in the Pair
+slip's box (`Scribble`, `PoolAdd`, `PoolSecret`), since `Random` starts from the clock. newt64 has no `Bxor` (a Newton does), so the tests define one. The frames
 are built in `NewtonPage.kt` and `Images.toNewtonBitmap` (a table is block kind 9 with `n`
 columns, `w` column shares and `r` rows of cell blocks); block kinds and style bits there
 must match the constants at the top of `logic.ns`.

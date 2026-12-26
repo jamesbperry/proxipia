@@ -13,8 +13,6 @@ tables, links and 16-gray images.
 <img src="docs/img/npr-art-design.png" width="250" alt="NPR's Art &amp; Design section in Proxipia">
 </p>
 
-Screens captured from the app itself. More in [`docs/demo`](docs/demo).
-
 ## Why?
 I wanted a non-phone way to drink coffee and read the news.     
 And because Newtons have been awesome since the '90s, but modern (and secure) websites are out of reach for these 
@@ -36,8 +34,8 @@ little guys and their cool 4MB of RAM.
   rather than HTML, so there is no parser on the device, and lays them out with native
   views.
 - **[A shared key](#security)** adds mutual authentication and integrity verification
-    between the app and the proxy. Not needed for `--local` (emulator) mode. Can be disabled entirely but that is a bad 
-  idea.
+  between the app and the proxy. A MessagePad gets it by [pairing](#on-a-messagepad-pair-it):
+  nobody writes it out. Einstein on the same machine needs none.
 - **[Site scripts](#site-scripts)** are optional per-site layouts. Three are included, and
   the tooling to generate more is part of the repository.
 
@@ -52,20 +50,58 @@ little guys and their cool 4MB of RAM.
 
 ## Quick start
 
-    bin/proxy                  # start the proxy
-    newton/build.sh            # write newton/build/Proxipia.pkg
+Build the app once, and install `newton/build/Proxipia.pkg` on the Newton, removing any
+earlier version first:
 
-Install the package onto your Newton (real or emulated), removing any earlier version
-first. On its first launch the app asks for the proxy's address, port and
-[key](#security), all of which the proxy prints when it starts.
+    newton/build.sh
 
-**In Einstein on the same machine**, start the proxy with `bin/proxy --local`. The app
-detects Einstein and offers **Local Mode**, checked by default, which needs no address
-or key. Uncheck it to enter them and use a keyed proxy instead.
+What comes next depends on which Newton it is. An emulated one on the same machine needs
+no setup; a real one is paired with the proxy.
 
-**On a MessagePad**, [`NETWORK.md`](NETWORK.md) documents one way to connect a Newton's
-802.11b card to a modern network.
+| | In Einstein, same machine | On a MessagePad                                                         |
+|---|---|-------------------------------------------------------------------------|
+| Start the proxy with | `bin/proxy --local` | `bin/proxy --pair` the first time, `bin/proxy` after that               |
+| Who can connect | This machine only | Anyone on the network who has the key                                   |
+| Key | None | Made by `--pair` and sent to the Newton (advanced: or entered manually) |
+| On the Newton | Tap **Connect** | Enter address and port, tap **Pair**, type six digits at the proxy      |
 
+### In Einstein Emulator: Local Mode
+
+1. Start the proxy:
+
+       bin/proxy --local
+
+2. Open Proxipia. It detects Einstein and offers **Local Mode**, already checked. Tap
+   **Connect**.
+
+There is no address, key or pairing: the proxy accepts connections from this machine
+only. To use Einstein with a keyed proxy instead, uncheck Local Mode and follow the
+MessagePad steps.
+
+### On a real MessagePad: Quick Pairing
+
+The Newton has to be on a network that reaches the host. [`NETWORK.md`](NETWORK.md)
+documents one way to connect its 802.11b card to a modern network.
+
+1. Start the proxy in [pairing](#pairing) mode. It regenerates its key and prints its address and port:
+
+       bin/proxy --pair
+
+2. Open Proxipia. In the first-run slip, write the **Proxy address** and **Port**, and
+   tap **Pair**.
+3. Scribble in the box until it says "That is enough", and tap **Pair**.
+4. The Newton shows six digits. Enter them into the proxy's terminal.
+
+<p>
+<img src="docs/img/pairing-code.png" width="250" alt="Proxipia's Pair slip showing a six-digit pairing code">
+</p>
+
+The key arrives securely and the home page loads. From then on start the proxy with
+plain `bin/proxy`: it keeps the key, and the Newton keeps its copy.
+
+**To pair again** (a new key, a reinstalled app, or the app saying the proxy does not have
+its key), start the proxy with `--pair` and tap **Menu > Settings > Pair** on the Newton.
+Every start with `--pair` makes a new key, so if there's a previous one, it is replaced.
 ## Using the app
 
 It behaves like a browser... mostly. What is specific to Proxipia:
@@ -89,12 +125,13 @@ It behaves like a browser... mostly. What is specific to Proxipia:
 
 | Option | Effect                                                                                                   |
 |---|----------------------------------------------------------------------------------------------------------|
-| *(none)* | Accept connections from the network, and require the key.                                                |
+| *(none)* | Accept connections from the network, and require the key. For a MessagePad already paired.               |
+| `--pair` | The same, and first make a new key and give it to the Newton app. See [Pairing](#pairing).               |
 | `--local` | Accept connections from the local machine only, with no key. For Einstein.                               |
 | `--unsecure` | Accept connections from the network with no key. This is probably a bad idea. See [Security](#security). |
 | `--allow-client ADDR` | Accept connections only from the local machine and `ADDR`. Repeatable.                                   |
 | `--host ADDR` | Listen on one address instead of all of them.                                                            |
-| `--new-key` | Replace the key with a new one.                                                                          |
+| `--new-key` | Replace the key with a new one and print it, to be written on the Newton by hand.                        |
 | `--development` | Also open the local web port that the [site-script tools](#writing-your-own) use.                        |
 | `--chrome` | Use Google Chrome instead of Microsoft Edge.                                                             |
 | `--port N` | Serve the app on a port other than 5450.                                                                 |
@@ -119,16 +156,43 @@ browser, and reload.
 
 ## Security
 
-The proxy requires a shared key, which restricts it to your Newton and protects replies
-from tampering. Its first start creates the key and prints it, in the form
-`k7mq-x3hf-2abc-9wzt-p4de`. Enter it under **Menu > Settings > Key**; dashes, spaces and
-case are ignored. The key is stored in `~/.proxipia/key`, and `bin/proxy --new-key`
-replaces it. The key provides:
+On the network, the proxy requires a shared key, which restricts it to your Newton and
+protects replies from tampering. The Newton gets the key by [pairing](#pairing). The key
+is stored in `~/.proxipia/key`, and provides:
 
 - **Mutual authentication.** Each side proves it holds the key before the other proceeds.
 - **Reply integrity.** Every reply carries an HMAC-SHA1 tag over its content and the
   request it answers. The app verifies it before using any part of the reply.
 - **Replay protection.** Each exchange uses fresh nonces from both sides.
+
+`bin/proxy --local`, for Einstein, uses no key and accepts connections from the local
+machine only.
+
+### Pairing
+
+`bin/proxy --pair` makes a new key and hands it to the app, so that only the proxy's
+address and port are ever written on the Newton. The steps are in
+[Quick start](#on-a-messagepad-pair-it). What happens underneath:
+
+- **The key is never sent in the clear.** The two sides agree on a secret by X25519, and
+  the key travels hidden under it, so reading the network during pairing does not give
+  the key away. This matters because a MessagePad's 802.11b card needs an open network.
+- **The six digits catch someone in between.** They are worked out from both sides' public
+  values. Anyone standing between the Newton and the proxy would make the two differ, and
+  can make them match only once in a million tries.
+- **The scribble is the Newton's randomness.** Its secret number is made from where the
+  pen went in the box and when.
+- **Pair mode is short.** It ends after one Newton has the key, after three wrong codes, or
+  after ten minutes, and the proxy serves as usual from then on.
+- **Each `--pair` start replaces the key,** whether or not a Newton goes on to pair. A
+  Newton paired before has to pair again.
+
+### Writing the key by hand
+
+Pairing is not required. `bin/proxy --new-key` makes a key and prints it, in the form
+`k7mq-x3hf-2abc-9wzt-p4de`; a first start without `--pair` does the same. Write it on the
+Newton under **Menu > Settings > Advanced**, or in the first-run slip. Dashes, spaces and
+case are ignored.
 
 What to keep in mind:
 
@@ -162,9 +226,15 @@ This repo has some site scripts that are ready to use:
 | [`sites/wsj.js`](sites/wsj.js) | The Wall Street Journal: front page, sections, articles           |
 | [`sites/npr.js`](sites/npr.js) | NPR: front page, sections, stories, catalogues                    |
 
-### Writing your own
+### Mobile view notsoez?
+The proxy should probably request mobile view by default and have the site-specific transforms run atop that.
+This started as a way to experiment with developing shareable Claude skills (while improving readability), so a bit of 
+extra challenge
+was welcome for that purpose.
 
-Write scripts for the sites you read. A script is a single JavaScript file in `sites/`: a
+### Clauding your own
+
+Have Claude write scripts for the sites you read. A script is a single JavaScript file in `sites/`: a
 function that runs inside the live page and returns simplified HTML. Scripts are reloaded
 on every request, so you can edit one and refresh on the Newton without restarting the
 proxy. Pages that no script claims fall through to the general extraction. Scripts work

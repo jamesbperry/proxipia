@@ -189,6 +189,14 @@ ProxLogic := {
 				top: {left: r - 18, right: r}};
 	end,
 
+	// The log slip in an app area this large, from the area's corner, and how many of
+	// the newest lines fit in it: 26 upright on a MessagePad 2100, 17 turned.
+	LogBox: func(width, height)
+	begin
+		local bottom := height - 34;
+		{left: 4, top: 20, right: width - 4, bottom: bottom, lines: (bottom - 48) * 2 div 27};
+	end,
+
 	// History: pages, newest last; the last is on screen. Each is {url, part, y, x}:
 	// the part at the top of the screen and how far down it (see Place).
 	Visit: func(history, url, limit)
@@ -635,6 +643,112 @@ ProxLogic := {
 
 	Hex4: func(n)
 		self:Hex2(Band(n div 256, 255)) & self:Hex2(Band(n, 255)),
+
+	// ---- Pairing (proxy --pair; Pairing.kt on the other side)
+	//
+	// Both sides make a secret number and exchange the public values that go with them
+	// (X25519, which is machine code only: nativeX25519). The Newton first sends only a
+	// hash of its value, so neither side can pick its value to steer the six-digit code
+	// both then work out. The person reads the code off the Newton and types it at the
+	// proxy, which only then sends the key, hidden under what the two secrets share.
+	// Public values are 64 upper-case hex digits.
+
+	// Byte values of a string of hex digits, or nil if it is not one.
+	BytesOfHex: func(hex)
+	begin
+		local n := StrLen(hex);
+		if n mod 2 <> 0 then return nil;
+		local out := Array(n div 2, 0);
+		for i := 0 to n - 1 do begin
+			local c := Ord(hex[i]);
+			local v := if c >= 48 and c <= 57 then c - 48
+				else if c >= 65 and c <= 70 then c - 55
+				else if c >= 97 and c <= 102 then c - 87
+				else nil;
+			if not v then return nil;
+			out[i div 2] := out[i div 2] * 16 + v;
+		end;
+		out;
+	end,
+
+	BytesOfBinary: func(data)
+	begin
+		local out := Array(Length(data), 0);
+		for i := 0 to Length(data) - 1 do out[i] := ExtractByte(data, i);
+		out;
+	end,
+
+	AllZero: func(bytes)
+	begin
+		foreach b in bytes do if b <> 0 then return nil;
+		true;
+	end,
+
+	// The pool gathers numbers that are hard to guess (pen positions and their times) as
+	// byte values, for the secret number.
+	PoolAdd: func(pool, n)
+	begin
+		AddArraySlot(pool, Band(n, 255));
+		AddArraySlot(pool, Band(n div 256, 255));
+		AddArraySlot(pool, Band(n div 65536, 255));
+		pool;
+	end,
+
+	// 32 byte values from everything in the pool, given as a binary object (which the
+	// machine code can hash, however long it is).
+	PoolSecret: func(data)
+	begin
+		local a := self:Sha1Binary(data);
+		local more := self:PlainBytes("proxipia secret");
+		foreach n in a do AddArraySlot(more, n);
+		local b := self:Sha1(more);
+		local out := Array(32, 0);
+		for i := 0 to 19 do out[i] := a[i];
+		for i := 0 to 11 do out[20 + i] := b[i];
+		out;
+	end,
+
+	// What the Newton sends first: a hash that fixes its public value without showing it.
+	PairCommit: func(mine)
+		self:HexOf(self:Sha1(self:PlainBytes("proxipia pair " & mine))),
+
+	// Six digits from both public values, the Newton's first.
+	PairCode: func(newtons, proxys)
+	begin
+		local d := self:Sha1(self:PlainBytes("proxipia code " & newtons & " " & proxys));
+		local n := ((d[0] * 256 + d[1]) * 256 + d[2]) mod 1000000;
+		local digits := "" & n;
+		while StrLen(digits) < 6 do digits := "0" & digits;
+		digits;
+	end,
+
+	// As shown and read aloud: "482 917".
+	PairCodeShown: func(code)
+		SubStr(code, 0, 3) & " " & SubStr(code, 3, 3),
+
+	// The proxy's answer to pair2 is kPairReply characters: K, the key's 40 characters
+	// (spaces after it) hidden as 80 hex digits, and a 40-digit tag over those; or N and
+	// padding when the code typed there was wrong. shared: the 32 byte values both
+	// secrets give. Returns the key, 'refused, or 'changed if the tag is wrong.
+	PairOpen: func(shared, newtons, proxys, reply)
+	begin
+		if StrLen(reply) <> 121 or reply[0] <> $K then return 'refused;
+		local hidden := SubStr(reply, 1, 80);
+		local tag := self:HexOf(self:Hmac(shared, self:PlainBytes("proxipia pair tag " & hidden)));
+		if not StrEqual(tag, SubStr(reply, 81, 40)) then return 'changed;
+		local bytes := self:BytesOfHex(hidden);
+		if not bytes then return 'changed;
+		local key := "";
+		for block := 0 to 1 do begin
+			local mask := self:Hmac(shared, self:PlainBytes("proxipia pair key " & block & " " & newtons & " " & proxys));
+			for i := 0 to 19 do begin
+				local c := Bxor(bytes[block * 20 + i], mask[i]);
+				if c < 32 or c > 126 then return 'changed;
+				key := key & Chr(c);
+			end;
+		end;
+		self:Trim(key);
+	end,
 
 	Near: func(a, b, slack)
 		a - b <= slack and b - a <= slack,

@@ -107,6 +107,8 @@ class NewtonServer(
     private val service: NewtonService,
     private val key: SharedKey? = null,
     private val allows: (String?) -> Boolean = { true },
+    // --pair: hands the key to a Newton that asks with pair1 and pair2 (Pairing.kt).
+    private val pairing: Pairing? = null,
 ) {
     private val log = LoggerFactory.getLogger("proxipia.newton")
 
@@ -135,9 +137,20 @@ class NewtonServer(
                 val output = it.getOutputStream()
                 var pending: String? = null
                 val handshake = Handshake(key)
+                val pair = pairing?.Session(it.inetAddress?.hostAddress ?: "an unknown address")
                 while (true) {
                     val received = pending ?: readLine(input) ?: break
                     pending = null
+                    // Pairing needs no key: it is how the Newton comes by it.
+                    if (received.startsWith("pair1 ") || received.startsWith("pair2 ")) {
+                        val rest = received.substring(6)
+                        val answer = if (received.startsWith("pair1 ")) pair?.first(rest) ?: PairMath.NOT_PAIRING
+                        else pair?.second(rest) ?: PairMath.REFUSED
+                        log.info("newton pairing from ${it.inetAddress?.hostAddress}: ${received.take(5)}")
+                        output.write(answer.toByteArray(Charsets.US_ASCII))
+                        output.flush()
+                        continue
+                    }
                     if (received.startsWith("hello ")) {
                         output.write(handshake.hello(received.removePrefix("hello ")).toByteArray(Charsets.US_ASCII))
                         output.flush()
@@ -190,7 +203,7 @@ class NewtonServer(
 
         fun gamma(tenths: Int?): Double = (tenths ?: DEFAULT_GAMMA_TENTHS).coerceIn(10, 20) / 10.0
 
-        const val REFUSED = "This proxy asks for a key, and the request did not have the right one. Write the proxy's key in Settings."
+        const val REFUSED = "This proxy asks for a key, and the request did not have the right one. Write the proxy's key in Settings, or start the proxy with --pair and tap Pair there."
 
         // Null to refuse. With a key, only "auth TAG REQUEST" with a tag that proves it passes.
         fun request(received: String, handshake: Handshake, keyed: Boolean): String? {

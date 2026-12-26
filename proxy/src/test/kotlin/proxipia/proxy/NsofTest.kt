@@ -75,9 +75,9 @@ class ClientsTest {
 
     @Test
     fun startupSaysWhatToEnterInSettings() {
-        assertEquals("Proxipia: in the Newton's Settings, enter Proxy address 10.0.0.5 and Port 5450", settingsLine(listOf("10.0.0.5 (en0)"), 5450))
+        assertEquals("Proxipia: In the Newton's Settings, enter Proxy address 10.0.0.5 and Port 5450", settingsLine(listOf("10.0.0.5 (en0)"), 5450))
         assertEquals(true, settingsLine(listOf("10.0.0.5 (en0)", "192.168.8.2 (en7)"), 5450).endsWith("    10.0.0.5 (en0)\n    192.168.8.2 (en7)"))
-        assertEquals(true, settingsLine(emptyList(), 5450).contains("no network address"))
+        assertEquals(true, settingsLine(emptyList(), 5450).contains("No network address"))
     }
 
     @Test

@@ -179,6 +179,11 @@ try
 	call Check with ("bar slider beside menu", L:ButtonBar(320, nil).size.right < L:ButtonBar(320, nil).menu.left, true);
 	call Check with ("bar done clears the pager", L:ButtonBar(320, nil).done.left > L:ButtonBar(320, nil).next.right, true);
 	call Check with ("bar flipped slider", L:ButtonBar(434, true).size.left > L:ButtonBar(434, true).menu.right, true);
+	call Check with ("log portrait bottom", L:LogBox(320, 434).bottom, 400);
+	call Check with ("log portrait lines", L:LogBox(320, 434).lines, 26);
+	call Check with ("log portrait right", L:LogBox(320, 434).right, 316);
+	call Check with ("log landscape fits", L:LogBox(434, 320).bottom < 320, true);
+	call Check with ("log landscape lines", L:LogBox(434, 320).lines, 17);
 	call Check with ("large body", L:FontFor(0, 0, 1), 2 + 12 * 1024);
 	call Check with ("largest body", L:FontFor(0, 0, 2), 2 + 14 * 1024);
 	call Check with ("headings stop at 18", L:TextSizes(2)[1], 18);
@@ -284,6 +289,32 @@ try
 	call Check with ("and is no longer kept", Length(kept), 0);
 	L:Keep(kept, {url: "c", parts: []}, 2); L:Keep(kept, {url: "d", parts: []}, 2); L:Keep(kept, {url: "e", parts: []}, 2);
 	call Check with ("a larger limit keeps the newest", [kept[0].url, kept[1].url], ["d", "e"]);
+
+	// Pairing: the same values as in PairingTest.kt (RFC 7748's example, the Newton as Alice).
+	local newtons := "8520F0098930A754748B7DDCB43EF75A0DBF3A0D26381AF4EBA4A98EAA9B4E6A";
+	local proxys := "DE9EDB7D7B7DC1B4D35B61C2ECE435373F8343C85B78674DADFC7E146F882B4F";
+	local shared := L:BytesOfHex("4A5D9D5BA4CE2DE1728E3BF480350F25E07E21C947D19E3376F09B3C1E161742");
+	local sealed := "KAC6D4270740C725C7B9A161A370DF79857B35023553221E3636E8816C06353440F43CD5AF00BF10F25E58545C851F7728C1CA6CA53311A77C62F9842";
+	call Check with ("hex to bytes", L:BytesOfHex("00ff7Fa0"), [0, 255, 127, 160]);
+	call Check with ("not hex", L:BytesOfHex("0g"), nil);
+	call Check with ("half a byte", L:BytesOfHex("abc"), nil);
+	call Check with ("binary to bytes", L:BytesOfBinary(MakeBinaryFromHex("4A5D9D5BA4CE2DE1728E3BF480350F25E07E21C947D19E3376F09B3C1E161742", 'binary)), shared);
+	call Check with ("all zero", L:AllZero([0, 0, 0]), true);
+	call Check with ("not all zero", L:AllZero([0, 1, 0]), nil);
+	call Check with ("pair commit", L:PairCommit(newtons), "059553BA952F5D09308E33CFD2E3A4E923450816");
+	call Check with ("pair code", L:PairCode(newtons, proxys), "977649");
+	call Check with ("pair code shown", L:PairCodeShown("004917"), "004 917");
+	call Check with ("pair key", L:PairOpen(shared, newtons, proxys, sealed), "k7mq-x3hf-2abc-9wzt-p4de");
+	call Check with ("pair refused", L:PairOpen(shared, newtons, proxys, "N" & SubStr(sealed, 1, 120)), 'refused);
+	call Check with ("pair reply cut short", L:PairOpen(shared, newtons, proxys, SubStr(sealed, 0, 100)), 'refused);
+	call Check with ("pair key changed on the way", L:PairOpen(shared, newtons, proxys, "K0" & SubStr(sealed, 2, 119)), 'changed);
+	call Check with ("pair tag changed", L:PairOpen(shared, newtons, proxys, SubStr(sealed, 0, 120) & "0"), 'changed);
+	call Check with ("pair with another secret", L:PairOpen(L:BytesOfHex("5A5D9D5BA4CE2DE1728E3BF480350F25E07E21C947D19E3376F09B3C1E161742"), newtons, proxys, sealed), 'changed);
+	local pool := [];
+	L:PoolAdd(pool, 0x123456); L:PoolAdd(pool, 7);
+	call Check with ("pool bytes", pool, [0x56, 0x34, 0x12, 7, 0, 0]);
+	call Check with ("pool secret", L:HexOf(L:PoolSecret(MakeBinaryFromHex("563412070000", 'binary))), "F66013CCA7F47C4AEF3A9BFA4FCE64837E5860864E4ADE887D8AF9DAE977D030");
+	call Check with ("pool secret moves with the pool", L:HexOf(L:PoolSecret(MakeBinaryFromHex("563412070001", 'binary))) = "F66013CCA7F47C4AEF3A9BFA4FCE64837E5860864E4ADE887D8AF9DAE977D030", nil);
 onexception |evt.ex| do begin
 	failed := failed + 1;
 	Print("EXCEPTION\n"); P(CurrentException());

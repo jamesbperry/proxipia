@@ -9,9 +9,11 @@ binary object, how many arguments it takes, and where in the code it starts.
 
 Newton OS runs the code where the package lies and fixes nothing up, so the code must
 stand alone. This stops, with a message, if it does not:
-  - a relocation: the code calls or refers to something by address;
+  - a relocation other than a call or branch to a function in the same code (those are
+    filled in here): the code calls or refers to something outside itself;
   - data outside the code (.data, .rodata, .bss);
-  - a BX instruction, which the Newton's StrongARM does not have.
+  - a BX instruction, which the Newton's StrongARM does not have;
+  - a long multiply (UMULL and its kin), which the Einstein emulator does not run.
 """
 import struct
 import sys
@@ -49,9 +51,12 @@ def main():
         s["name"] = text_at(strings, s["name"])
 
     code = None
+    fixups = []
     for i, s in enumerate(sections):
         if s["name"] == ".text":
-            code, code_index = data[s["offset"]:s["offset"] + s["size"]], i
+            code, code_index = bytearray(data[s["offset"]:s["offset"] + s["size"]]), i
+        elif s["name"] == ".rel.text":
+            fixups.append(s)
         elif s["kind"] in (SHT_REL, SHT_RELA) and s["size"] and not s["name"].startswith((".rel.debug", ".rela.debug", ".rel.ARM", ".rela.ARM")):
             fail("the code needs relocating (%s): it calls or points at something outside itself" % s["name"])
         elif s["size"] and (s["name"].startswith((".data", ".rodata", ".bss")) or s["kind"] == SHT_NOBITS):
@@ -73,10 +78,35 @@ def main():
     if start is None:
         fail("no function called %s in the code" % function)
 
+    # Calls and branches to functions in this same code: the distance is known now.
+    # (R_ARM_PC24, R_ARM_CALL, R_ARM_JUMP24: all a signed count of words from 8 past
+    # the instruction, in its low 24 bits.)
+    for s in fixups:
+        symbols = sections[s["link"]]
+        for at in range(s["offset"], s["offset"] + s["size"], 8):
+            where, info = struct.unpack(">II", data[at:at + 8])
+            entry = symbols["offset"] + (info >> 8) * symbols["entsize"]
+            name, value, size, sinfo, other, index = struct.unpack(">IIIBBH", data[entry:entry + 16])
+            if info & 0xFF not in (1, 28, 29) or index != code_index:
+                fail("the code needs relocating at %d (%s): it calls or points at something outside itself"
+                     % (where, text_at(sections[symbols["link"]], name) or "type %d" % (info & 0xFF)))
+            word = struct.unpack(">I", code[where:where + 4])[0]
+            addend = word & 0xFFFFFF
+            if addend & 0x800000:
+                addend -= 0x1000000
+            distance = value + addend * 4 - where
+            if distance % 4 or not -0x2000000 <= distance < 0x2000000:
+                fail("a call at %d reaches too far" % where)
+            code[where:where + 4] = struct.pack(">I", (word & 0xFF000000) | ((distance >> 2) & 0xFFFFFF))
+
     for at in range(0, len(code), 4):
         word = struct.unpack(">I", code[at:at + 4])[0]
         if word & 0x0FFFFFF0 == 0x012FFF10:
             fail("a BX instruction at %d: the Newton's processor does not have it" % at)
+        # UMULL, UMLAL, SMULL, SMLAL. Words of data in the code can look like one: if a
+        # constant is refused here, change the constant.
+        if word & 0x0F8000F0 == 0x00800090:
+            fail("a long multiply at %d: the Einstein emulator does not run them" % at)
 
     hexed = code.hex().upper()
     lines = [hexed[i:i + 96] for i in range(0, len(hexed), 96)]

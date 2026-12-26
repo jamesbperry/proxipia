@@ -19,6 +19,8 @@
 #   7. Known to fail, so not run: see the note at it. NEWTON_KNOWN_FAILURES=1 runs it.
 #   8. The machine code for SHA-1 in the package (src/native.ns) gives what the NewtonScript
 #      version gives, and refuses arguments it should not take (tests/native-check.ns).
+#   9. The machine code for X25519, which pairing uses, gives the values in RFC 7748 and
+#      refuses arguments it should not take (tests/native-check-x25519.ns).
 # Prints ALL PASSED, or what failed and the screenshot to look at.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -114,6 +116,10 @@ fi
 "$n" ns "$(cat "$here/tests/native-check.ns")"; sleep 15
 check "8-machine-code-sha1-agrees-with-newtonscript" yes native-sha1-agrees.png 70 169
 "$n" tap 246 275; sleep 1               # the alert's close box
+
+"$n" ns "$(cat "$here/tests/native-check-x25519.ns")"; sleep 12
+check "9-machine-code-x25519-gives-the-rfc-values" yes native-x25519-agrees.png 70 169
+"$n" tap 246 275; sleep 1
 
 [ $was_running = 1 ] || "$n" stop > /dev/null
 if [ $failed = 0 ]; then rm -rf "$work"; echo "ALL PASSED"; else echo "FAILED"; exit 1; fi

@@ -84,7 +84,7 @@ matters. `open` and `go` are the two commands that verify their own result.
   Both need only Python.
 - `NEWTON_TRACE=FOLDER bin/newton open` saves every screen that `open` examined.
 - The headless Newton starts with the Einstein app's settings, so the home page set there
-  loads on every `open`. Screenshots of Settings show the key: redact it before sharing.
+  loads on every `open`. Screenshots of Settings > Advanced show the key: redact it before sharing.
 
 ## The test suite
 
@@ -128,8 +128,10 @@ In Newton pixels, for Proxipia as it opens (320 x 480):
 | Address editor: Go, Clear, Add to favorites | 30, 72, 147 at y 79 |
 | Address editor: favorites, first to third | y 112, 129, 147 (name at x 60, its `x` at x 300) |
 | Address editor: close box | 312 172 |
-| Settings: close box (keeps), Cancel | 269 303, 72 295 |
-| Settings: Lighten slider | x 50 (1.0) to 266 (2.0) at y 271; a drag must start on the knob |
+| Settings: close box (keeps), Cancel, Pair, Advanced | 269 249, 72 241, 122 241, 180 241 |
+| Advanced slip: the key field, Save, Cancel | 160 176; 70 209, 120 209 |
+| Pair slip: Pair, Cancel; the box to scribble in | 70 241, 120 241; x 50 to 270, y 152 to 224 |
+| Settings: Lighten slider | x 50 (1.0) to 266 (2.0) at y 217; a drag must start on the knob |
 | An alert's close box | 246 275 |
 | Connect slip: Connect, close | 217 279, 257 279 |
 

@@ -13,6 +13,9 @@ constant kDefaultHost := "127.0.0.1";   // Einstein reaches its host at this add
 constant kDefaultPort := 5450;
 constant kHeaderBytes := 8;
 constant kHelloBytes := 56;          // the proxy's answer to hello: 16 hex digits and a 40-digit tag
+constant kPairFirstBytes := 64;      // the proxy's answer to pair1: its public value as hex
+constant kPairReplyBytes := 121;     // its answer to pair2 (logic:PairOpen)
+constant kPairPoints := 38;          // pen positions to gather before a secret is made
 constant kTagBytes := 40;            // the tag in front of a reply to a request made with a key
 constant kChunkBytes := 2048;
 constant kMaxReplyBytes := 400000;
@@ -25,7 +28,6 @@ constant kWideColumn := 64;          // a column's width in a table too wide for
 constant kFitColumns := 5;           // tables with more columns than this are wider than the screen
 constant kMaxFavorites := 10;
 constant kAddressFont := 9218;       // simpleFont9: family 2 + 9 * 1024
-constant kLogLinesShown := 26;
 constant kCreepMillis := 700;        // how often the waiting bar creeps forward
 constant kSentPercent := 60;         // the bar when the request has been sent
 constant kReplyPercent := 88;        // the bar when the reply starts to arrive
@@ -71,6 +73,7 @@ newt.theForm := {
 	fTotal: 0,
 	fOffset: 0,
 	fSlip: nil,         // the open preferences or log slip
+	fKeySlip: nil,      // the Advanced slip, open over Settings
 	fStage: "",         // how far the method run by Run has got, for its error report
 	fNonce: nil,        // this request's random value, when a key is set
 	fAuthLine: nil,     // the request with its proof of the key in front
@@ -78,6 +81,7 @@ newt.theForm := {
 	fTheirs: nil,       // the proxy's random value for this request
 	fReplyTag: nil,     // the tag that came in front of the reply, to check it by
 	fLog: nil,          // what happened during the last request, one string per line
+	fPair: nil,         // while the Pair slip is open: {pool, points, lastX, lastY, secret, mine, theirs}
 
 	ViewSetupFormScript: func()
 	begin
@@ -159,6 +163,225 @@ newt.theForm := {
 		nil;
 	end,
 
+	// ---- Pairing: the key comes from a proxy started with --pair (logic.ns, Pairing)
+
+	// The arithmetic is machine code only.
+	CanPair: func()
+		if logic.nativeX25519 then true else nil,
+
+	BinaryOfBytes: func(bytes)
+	begin
+		local out := MakeBinary(Length(bytes), 'binary);
+		for i := 0 to Length(bytes) - 1 do StuffByte(out, i, bytes[i]);
+		out;
+	end,
+
+	// From the Pair button of the first-run slip or of Settings.
+	OpenPair: func(host, port)
+	begin
+		if not logic:HostPortOk(host, port) then
+			return self:Notify(kNotifyQAlert, "Proxipia", "Enter the proxy's address and port first. The proxy prints both when it starts.");
+		if fBusy then self:Abandon();
+		// Settings saves its fields as it closes; the address for pairing is this one.
+		self:CloseSlip();
+		fPrefs.host := logic:Trim(host);
+		fPrefs.port := logic:ParseNumber(port);
+		EntryChangeXmit(fPrefs, nil);
+		// The secret number comes from the pool: mostly where the pen goes in the slip's
+		// box and when (Scribble). Random alone starts from the clock.
+		local pool := [];
+		local now := TimeInSeconds();
+		foreach n in [Ticks(), now, now div 4096, fPrefs.opens, Random(0, 65535), Random(0, 65535)] do
+			logic:PoolAdd(pool, n);
+		fPair := {pool: pool, points: 0, lastX: nil, lastY: nil, secret: nil, mine: nil, theirs: nil};
+		fSlip := BuildContext({_proto: self.pairSlip, fApp: self});
+		fSlip:FilterDialog();
+		nil;
+	end,
+
+	// The pen is down in the slip's box: every place it goes, and when, joins the pool.
+	Scribble: func(unit)
+	begin
+		local p := fPair;
+		if not p or fBusy then return true;
+		local done := nil;
+		repeat begin
+			done := StrokeDone(unit);
+			local x := GetPoint(finalX, unit);
+			local y := GetPoint(finalY, unit);
+			if (x <> p.lastX or y <> p.lastY) and p.points < 1000 then begin
+				p.lastX := x;
+				p.lastY := y;
+				logic:PoolAdd(p.pool, x * 1024 + y);
+				logic:PoolAdd(p.pool, Ticks());
+				p.points := p.points + 1;
+			end;
+		end until done;
+		if fSlip then fSlip:Scribbled(p.points);
+		true;
+	end,
+
+	// The slip's Pair button: make the secret and its public value, then connect.
+	StartPair: func()
+	begin
+		local p := fPair;
+		if not p or fBusy then return nil;
+		if p.points < kPairPoints then
+			return fSlip:Say("Scribble in the box first, until it says that is enough. The scribble makes the secret number that keeps the key hidden on its way here.");
+		fSlip:Working(true);
+		fSlip:Say("Working out a secret number...");
+		RefreshViews();
+		fStage := "making the secret";
+		local started := Ticks();
+		logic:PoolAdd(p.pool, started);
+		local nine := self:BinaryOfBytes(Array(32, 0));
+		StuffByte(nine, 0, 9);
+		local mine := self:BinaryOfBytes(Array(32, 0));
+		p.secret := self:BinaryOfBytes(logic:PoolSecret(self:BinaryOfBytes(p.pool)));
+		if not logic:nativeX25519(mine, p.secret, nine) then
+			return self:PairFailed("This Newton could not do the arithmetic that pairing needs.");
+		p.mine := logic:HexOf(logic:BytesOfBinary(mine));
+		p.theirs := nil;
+		fLog := [];
+		self:Log("---- pair");
+		self:Log("Pairing: the public value took " & (Ticks() - started) & " ticks");
+		fSlip:Say("Connecting to the proxy...");
+		fStage := "connecting";
+		fRequest := {verb: "pair", number: 0, text: "", mode: 'pair, target: nil, line: "pair"};
+		fAuthLine := nil;
+		fReplyTag := nil;
+		fBusy := true;
+		if fLinkID then return self:FindProxy();
+		if not GlobalFnExists('InetGrabLink) then
+			return self:NetFailed("Newton Internet Enabler is not installed.");
+		if GlobalFnExists('InetOpenConnectionSlip) then
+			InetOpenConnectionSlip(nil, self, 'SlipDone)
+		else
+			InetGrabLink(nil, self, 'LinkDone);
+		nil;
+	end,
+
+	// Sends a line and reads an answer of so many characters, which goes to `next` once
+	// the input script has returned.
+	PairSend: func(line, count, next, timeout)
+	begin
+		if not fEndpoint then return nil;
+		local app := self;
+		local ep := fEndpoint;
+		try
+			fEndpoint:Output(line & "\n", nil, {
+				async: true,
+				form: 'string,
+				reqTimeout: 30000,
+				CompletionScript: func(endpoint, options, result)
+					if result then app:Step(ep, 'NetError, [result]) else app:Step(ep, 'PairRead, [count, next, timeout]),
+			});
+		onexception |evt.ex| do
+			self:NetError(self:ExceptionCode(CurrentException()));
+	end,
+
+	PairRead: func(count, next, timeout)
+	begin
+		if not fEndpoint then return nil;
+		local app := self;
+		local ep := fEndpoint;
+		local head := MakeBinary(count, 'binary);
+		try
+			fEndpoint:SetInputSpec({
+				form: 'binary,
+				target: {data: head, offset: 0},
+				termination: {byteCount: count},
+				reqTimeout: timeout,
+				InputScript: func(endpoint, data, terminator, options)
+					app:Step(ep, 'PairGot, [head, count, next]),
+				CompletionScript: func(endpoint, options, result)
+					app:Step(ep, 'NetError, [result]),
+			});
+		onexception |evt.ex| do
+			self:NetError(self:ExceptionCode(CurrentException()));
+	end,
+
+	PairGot: func(head, count, next)
+	begin
+		fEndpoint:SetInputSpec(nil);
+		local text := "";
+		for i := 0 to count - 1 do text := text & Chr(ExtractByte(head, i));
+		AddDeferredSend(self, next, [fRequest, text]);
+	end,
+
+	// The proxy's public value has come: show the code, send ours, and wait while the
+	// code is typed there.
+	PairFirst: func(request, text)
+	begin
+		if not fBusy or request <> fRequest or not fPair then return nil;
+		local theirs := logic:BytesOfHex(text);
+		if not theirs or logic:AllZero(theirs) then begin
+			self:CloseEndpoint();
+			return self:NetFailed("The proxy is not pairing. Start it with --pair, then tap Pair again.");
+		end;
+		fPair.theirs := text;
+		if fSlip then fSlip:ShowCode(logic:PairCodeShown(logic:PairCode(fPair.mine, text)));
+		self:PairSend("pair2 " & fPair.mine, kPairReplyBytes, 'PairSecond, 600000);
+	end,
+
+	// The proxy's answer: the key, hidden under what the two secrets share.
+	PairSecond: func(request, text)
+	begin
+		if not fBusy or request <> fRequest or not fPair then return nil;
+		local p := fPair;
+		fBusy := nil;
+		self:CloseEndpoint();
+		local key := 'refused;
+		if text[0] = $K then begin
+			local started := Ticks();
+			local shared := self:BinaryOfBytes(Array(32, 0));
+			key := 'changed;
+			if logic:nativeX25519(shared, p.secret, self:BinaryOfBytes(logic:BytesOfHex(p.theirs))) then begin
+				local bytes := logic:BytesOfBinary(shared);
+				if not logic:AllZero(bytes) then key := logic:PairOpen(bytes, p.mine, p.theirs, text);
+			end;
+			self:Log("Pairing: opening the key took " & (Ticks() - started) & " ticks");
+		end;
+		p.secret := nil;
+		if key = 'refused then
+			return self:PairFailed("The code typed at the proxy was not this one, or pairing there has ended. Start the proxy with --pair again.");
+		if not IsString(key) or StrLen(key) = 0 then
+			return self:PairFailed("The reply was not the proxy's own, or was changed on the way. No key was taken.");
+		fPrefs.key := key;
+		fPrefs.setUp := true;
+		EntryChangeXmit(fPrefs, nil);
+		self:Log("Paired: the key is in Settings");
+		fPair := nil;
+		self:CloseSlip();
+		if fPage then self:SetStatus("Paired with the proxy.")
+		else if StrLen(fPrefs.home) > 0 then self:GoHome();
+		nil;
+	end,
+
+	// Back to the slip as it was, to try again.
+	PairFailed: func(message)
+	begin
+		fBusy := nil;
+		self:CloseEndpoint();
+		self:Log("Pairing failed: " & message);
+		if fPair then fPair.secret := nil;
+		if fSlip and fPair then begin
+			fSlip:Working(nil);
+			fSlip:Say(message);
+		end;
+		nil;
+	end,
+
+	PairCancel: func()
+	begin
+		fBusy := nil;
+		self:CloseEndpoint();
+		fPair := nil;
+		self:CloseSlip();
+		if not fPrefs.setUp then self:OpenSetup();
+		nil;
+	end,
+
 	GoHome: func()
 		if not fBusy and not fPage then begin
 			// Nothing on screen yet: full dim, with the mascot.
@@ -191,6 +414,8 @@ newt.theForm := {
 		// SyncView sends ViewSetupFormScript again, which takes the new bounds; each
 		// button asks BarBox again, and is shown.
 		self:SyncView();
+		// An open log was sized for the screen as it was.
+		if fSlip and fSlip._proto = self.logSlip then self:OpenLog();
 		foreach view in [backButton, previousButton, nextButton, doneButton, sizeSmall, sizeSlider, sizeLarge,
 			menuButton, topButton] do
 			view:SyncView();
@@ -214,6 +439,7 @@ newt.theForm := {
 		self.fOpen := nil;
 		self:CloseEndpoint();
 		self:CloseSlip();
+		fPair := nil;
 		if fLinkID and GlobalFnExists('InetReleaseLink) then
 			InetReleaseLink(fLinkID, self, 'LinkReleased);
 		fLinkID := nil;
@@ -288,12 +514,12 @@ newt.theForm := {
 		self:Notify(kNotifyQAlert, "Proxipia", text);
 	end,
 
-	LogText: func()
+	LogText: func(lines)
 	begin
 		local out := "";
 		// A Newton line ends with a return; "\n" from the build tool is a line feed.
 		// Only the newest lines fit.
-		local first := Length(fLog) - kLogLinesShown;
+		local first := Length(fLog) - lines;
 		if first < 0 then first := 0;
 		for i := first to Length(fLog) - 1 do out := out & fLog[i] & unicodeCR;
 		if StrLen(out) = 0 then out := "Nothing has been logged yet.";
@@ -788,7 +1014,8 @@ newt.theForm := {
 		fSlip:Open();
 	end,
 
-	SavePrefs: func(host, port, home, scroll, key, gamma)
+	// The key is not among them: it comes by pairing, or from the Advanced slip (SaveKey).
+	SavePrefs: func(host, port, home, scroll, gamma)
 	begin
 		local cleanHost := logic:Trim(host);
 		local cleanPort := logic:ParseNumber(port);
@@ -801,15 +1028,41 @@ newt.theForm := {
 		end;
 		fPrefs.home := logic:Trim(home);
 		fPrefs.scroll := if scroll then true else nil;
-		fPrefs.key := logic:Trim(key);
 		fPrefs.gamma := logic:GammaTenths(gamma);
 		EntryChangeXmit(fPrefs, nil);
 		self:UpdatePager();
 		true;
 	end,
 
+	// Settings' Advanced button: a modal slip over Settings, for writing the key by hand.
+	OpenKeySlip: func()
+	begin
+		self:CloseKeySlip();
+		fKeySlip := BuildContext({_proto: self.keySlip, fApp: self});
+		fKeySlip:FilterDialog();
+		nil;
+	end,
+
+	CloseKeySlip: func()
+	begin
+		if fKeySlip then begin
+			try fKeySlip:Close() onexception |evt.ex| do nil;
+			fKeySlip := nil;
+		end;
+		nil;
+	end,
+
+	SaveKey: func(key)
+	begin
+		fPrefs.key := logic:Trim(key);
+		EntryChangeXmit(fPrefs, nil);
+		self:CloseKeySlip();
+		nil;
+	end,
+
 	CloseSlip: func()
 	begin
+		self:CloseKeySlip();
 		if fSlip then begin
 			try fSlip:Close() onexception |evt.ex| do nil;
 			fSlip := nil;
@@ -1233,6 +1486,8 @@ newt.theForm := {
 	Opened: func()
 	begin
 		self:Progress(35);
+		if fRequest.mode = 'pair then
+			return self:PairSend("pair1 " & logic:PairCommit(fPair.mine), kPairFirstBytes, 'PairFirst, 30000);
 		if Length(logic:KeyBytes(fPrefs.key)) > 0 then self:SendHello() else self:SendRequest();
 	end,
 
@@ -1315,7 +1570,7 @@ newt.theForm := {
 	begin
 		if not fBusy or request <> fRequest then return nil;
 		self:CloseEndpoint();
-		self:NetFailed("The proxy does not have the key written in Settings. Nothing was sent to it.");
+		self:NetFailed("The proxy does not have the key written in Settings. Nothing was sent to it. To pair again, start the proxy with --pair and tap Pair in Settings.");
 	end,
 
 	SendRequest: func()
@@ -1506,6 +1761,7 @@ newt.theForm := {
 	begin
 		if not fBusy then return nil;
 		fBusy := nil;
+		if fRequest and fRequest.mode = 'pair then return self:PairFailed(message);
 		// A picture or further part that fails says so in the log only.
 		if fRequest and fRequest.mode then begin
 			self:Log("Gave up: " & message);
@@ -1576,6 +1832,17 @@ newt.theForm := {
 		_proto: protoFloatNGo,
 		viewBounds: {left: 4, top: 20, right: 316, bottom: 400},
 		fApp: nil,
+		fLines: 26,
+		// As large as the screen allows, whichever way it is turned (logic:LogBox).
+		viewSetupFormScript: func()
+		begin
+			local b := GetAppParams();
+			local box := fApp.logic:LogBox(b.appAreaWidth, b.appAreaHeight);
+			self.fLines := box.lines;
+			self.viewBounds := {left: b.appAreaLeft + box.left, top: b.appAreaTop + box.top,
+				right: b.appAreaLeft + box.right, bottom: b.appAreaTop + box.bottom};
+			nil;
+		end,
 		stepChildren: [{
 			viewClass: clParagraphView,
 			viewFlags: vVisible + vReadOnly,
@@ -1583,7 +1850,7 @@ newt.theForm := {
 			viewJustify: vjParentFullH + vjParentFullV,
 			viewFont: ROM_fontSystem9,
 			text: "",
-			viewSetupFormScript: func() self.text := fApp:LogText(),
+			viewSetupFormScript: func() self.text := fApp:LogText(fLines),
 		}],
 	},
 
@@ -1898,7 +2165,7 @@ newt.theForm.addressSlip := addressSlip;
 
 prefsSlip := {
 	_proto: protoFloatNGo,
-	viewBounds: {left: 0, top: 60, right: 236, bottom: 312},
+	viewBounds: {left: 0, top: 60, right: 236, bottom: 258},
 	fApp: nil,
 	fCancelled: nil,
 	// Closing the slip keeps what was written in it; only Cancel does not.
@@ -1906,7 +2173,7 @@ prefsSlip := {
 	begin
 		if not fCancelled then
 			fApp:Run('SavePrefs, [prefsHost.entryLine.text, prefsPort.entryLine.text, prefsHome.text,
-				prefsScroll.viewValue, prefsKey.text, prefsGamma.viewValue]);
+				prefsScroll.viewValue, prefsGamma.viewValue]);
 		nil;
 	end,
 };
@@ -1952,35 +2219,12 @@ prefsHome := {
 AddStepForm(prefsSlip, prefsHome);
 StepDeclare(prefsSlip, prefsHome, 'prefsHome);
 
-// Empty for a proxy without a key. 24 characters with its dashes: needs a two-line box.
-prefsKeyLabel := {
-	_proto: protoStaticText,
-	text: "Key",
-	viewBounds: {left: 8, top: 116, right: 228, bottom: 128},
-	viewFont: ROM_fontSystem9Bold,
-};
-AddStepForm(prefsSlip, prefsKeyLabel);
-
-prefsKey := {
-	viewClass: clParagraphView,
-	viewFlags: vVisible + vClickable + vStrokesAllowed + vGesturesAllowed + vCharsAllowed
-		+ vNumbersAllowed + vLettersAllowed + vPunctuationAllowed,
-	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfInset(1),
-	viewBounds: {left: 8, top: 130, right: 228, bottom: 162},
-	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
-	viewFont: editFont10,
-	text: "",
-	viewSetupFormScript: func() self.text := Clone(fApp.fPrefs.key),
-};
-AddStepForm(prefsSlip, prefsKey);
-StepDeclare(prefsSlip, prefsKey, 'prefsKey);
-
 // Checked: a long page grows as it is scrolled. Unchecked: it comes in parts, with < and >.
 prefsScroll := {
 	_proto: protoCheckbox,
 	text: "Scroll through long pages",
 	buttonValue: true,
-	viewBounds: {left: 8, top: 170, right: 228, bottom: 186},
+	viewBounds: {left: 8, top: 116, right: 228, bottom: 132},
 	viewSetupFormScript: func() self.viewValue := if fApp.fPrefs.scroll then true else nil,
 };
 AddStepForm(prefsSlip, prefsScroll);
@@ -1990,7 +2234,7 @@ StepDeclare(prefsSlip, prefsScroll, 'prefsScroll);
 prefsGammaLabel := {
 	_proto: protoStaticText,
 	text: "Lighten pictures",
-	viewBounds: {left: 8, top: 192, right: 228, bottom: 206},
+	viewBounds: {left: 8, top: 138, right: 228, bottom: 152},
 	viewFont: ROM_fontSystem9,
 	ShowGamma: func(tenths)
 		SetValue(self, 'text, "Lighten pictures: " & fApp.logic:GammaText(tenths)),
@@ -2002,7 +2246,7 @@ StepDeclare(prefsSlip, prefsGammaLabel, 'prefsGammaLabel);
 
 prefsGamma := {
 	_proto: protoSlider,
-	viewBounds: {left: 8, top: 208, right: 228, bottom: 218},
+	viewBounds: {left: 8, top: 154, right: 228, bottom: 164},
 	minValue: 10,
 	maxValue: 20,
 	viewSetupFormScript: func()
@@ -2016,7 +2260,7 @@ StepDeclare(prefsSlip, prefsGamma, 'prefsGamma);
 prefsCancel := {
 	_proto: protoTextButton,
 	text: "Cancel",
-	viewBounds: {left: 8, top: 228, right: 52, bottom: 242},
+	viewBounds: {left: 8, top: 174, right: 52, bottom: 188},
 	buttonClickScript: func()
 	begin
 		fCancelled := true;
@@ -2025,7 +2269,89 @@ prefsCancel := {
 };
 AddStepForm(prefsSlip, prefsCancel);
 
+// Gets the key from a proxy started with --pair, at the address and port written above.
+prefsPair := {
+	_proto: protoTextButton,
+	text: "Pair",
+	viewBounds: {left: 60, top: 174, right: 100, bottom: 188},
+	viewSetupDoneScript: func()
+	begin
+		if not fApp:CanPair() then self:Hide();
+		nil;
+	end,
+	buttonClickScript: func()
+		fApp:Run('OpenPair, [prefsHost.entryLine.text, prefsPort.entryLine.text]),
+};
+AddStepForm(prefsSlip, prefsPair);
+
+// The key by hand, for when pairing is not wanted (OpenKeySlip).
+prefsAdvanced := {
+	_proto: protoTextButton,
+	text: "Advanced",
+	viewBounds: {left: 108, top: 174, right: 168, bottom: 188},
+	buttonClickScript: func() fApp:Run('OpenKeySlip, []),
+};
+AddStepForm(prefsSlip, prefsAdvanced);
+
 newt.theForm.prefsSlip := prefsSlip;
+
+// ---- The Advanced slip: modal, over Settings
+
+keySlip := {
+	_proto: protoFloater,
+	viewBounds: {left: 0, top: 96, right: 236, bottom: 230},
+	fApp: nil,
+};
+
+keyTitle := {
+	_proto: protoStaticText,
+	text: "Key",
+	viewBounds: {left: 8, top: 8, right: 228, bottom: 20},
+	viewFont: ROM_fontSystem9Bold,
+};
+AddStepForm(keySlip, keyTitle);
+
+keyNote := {
+	_proto: protoStaticText,
+	text: "Pair writes this for you. To write it by hand, copy the key the proxy printed. Leave it empty for a proxy without a key.",
+	viewBounds: {left: 8, top: 22, right: 228, bottom: 60},
+	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
+	viewFont: ROM_fontSystem9,
+};
+AddStepForm(keySlip, keyNote);
+
+// 24 characters with its dashes: needs a two-line box.
+keyField := {
+	viewClass: clParagraphView,
+	viewFlags: vVisible + vClickable + vStrokesAllowed + vGesturesAllowed + vCharsAllowed
+		+ vNumbersAllowed + vLettersAllowed + vPunctuationAllowed,
+	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfInset(1),
+	viewBounds: {left: 8, top: 64, right: 228, bottom: 96},
+	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
+	viewFont: editFont10,
+	text: "",
+	viewSetupFormScript: func() self.text := Clone(fApp.fPrefs.key),
+};
+AddStepForm(keySlip, keyField);
+StepDeclare(keySlip, keyField, 'keyField);
+
+keySave := {
+	_proto: protoTextButton,
+	text: "Save",
+	viewBounds: {left: 8, top: 106, right: 48, bottom: 120},
+	buttonClickScript: func() fApp:Run('SaveKey, [keyField.text]),
+};
+AddStepForm(keySlip, keySave);
+
+keyCancel := {
+	_proto: protoTextButton,
+	text: "Cancel",
+	viewBounds: {left: 56, top: 106, right: 100, bottom: 120},
+	buttonClickScript: func() fApp:Run('CloseKeySlip, []),
+};
+AddStepForm(keySlip, keyCancel);
+
+newt.theForm.keySlip := keySlip;
 
 // ---- The first-run slip
 
@@ -2046,12 +2372,13 @@ setupSlip := {
 	ShowMode: func()
 	begin
 		if self:InLocalMode() then begin
-			setupHost:Hide(); setupKeyLabel:Hide(); setupKey:Hide();
+			setupHost:Hide(); setupKeyLabel:Hide(); setupKey:Hide(); setupPair:Hide();
 			setupNote:Show();
 		end
 		else begin
 			setupNote:Hide();
 			setupHost:Show(); setupKeyLabel:Show(); setupKey:Show();
+			if fApp:CanPair() then setupPair:Show() else setupPair:Hide();
 		end;
 		nil;
 	end,
@@ -2108,7 +2435,7 @@ StepDeclare(setupSlip, setupHost, 'setupHost);
 
 setupKeyLabel := {
 	_proto: protoStaticText,
-	text: "Key, if the proxy asks for one",
+	text: "Key: write it here, or tap Pair",
 	viewBounds: {left: 8, top: 116, right: 228, bottom: 128},
 	viewFont: ROM_fontSystem9Bold,
 };
@@ -2138,4 +2465,129 @@ setupConnect := {
 };
 AddStepForm(setupSlip, setupConnect);
 
+setupPair := {
+	_proto: protoTextButton,
+	text: "Pair",
+	viewBounds: {left: 72, top: 174, right: 112, bottom: 188},
+	buttonClickScript: func()
+		fApp:Run('OpenPair, [setupHost.entryLine.text, setupPort.entryLine.text]),
+};
+AddStepForm(setupSlip, setupPair);
+StepDeclare(setupSlip, setupPair, 'setupPair);
+
 newt.theForm.setupSlip := setupSlip;
+
+// ---- The Pair slip: modal, from OpenPair until the key has come or Cancel
+
+pairSlip := {
+	_proto: protoFloater,
+	viewBounds: {left: 0, top: 60, right: 236, bottom: 262},
+	fApp: nil,
+	ViewSetupDoneScript: func()
+	begin
+		pairCode:Hide();
+		nil;
+	end,
+	Say: func(text)
+	begin
+		SetValue(pairText, 'text, text);
+		nil;
+	end,
+	// While the proxy is being talked to, the box and the Pair button are away.
+	Working: func(on)
+	begin
+		if on then begin
+			pairBox:Hide(); pairBoxLabel:Hide(); pairGo:Hide();
+		end
+		else begin
+			pairCode:Hide();
+			pairBox:Show(); pairBoxLabel:Show(); pairGo:Show();
+		end;
+		nil;
+	end,
+	Scribbled: func(points)
+	begin
+		SetValue(pairBoxLabel, 'text,
+			if points >= kPairPoints then "That is enough. Tap Pair."
+			else "Keep scribbling: " & ((points * 100) div kPairPoints) & "%");
+		nil;
+	end,
+	ShowCode: func(code)
+	begin
+		SetValue(pairCode, 'text, code);
+		pairCode:Show();
+		self:Say("Enter this code at the proxy and press Return. The key will transfer automatically.");
+		nil;
+	end,
+};
+
+pairTitle := {
+	_proto: protoStaticText,
+	text: "Pair with the proxy",
+	viewBounds: {left: 8, top: 8, right: 228, bottom: 20},
+	viewFont: ROM_fontSystem9Bold,
+};
+AddStepForm(pairSlip, pairTitle);
+
+pairText := {
+	_proto: protoStaticText,
+	text: "Start the proxy with --pair. Then scribble in the box below, and tap Pair.",
+	viewBounds: {left: 8, top: 24, right: 228, bottom: 76},
+	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
+	viewFont: ROM_fontSystem9,
+};
+AddStepForm(pairSlip, pairText);
+StepDeclare(pairSlip, pairText, 'pairText);
+
+pairBoxLabel := {
+	_proto: protoStaticText,
+	text: "Scribble here:",
+	viewBounds: {left: 8, top: 78, right: 228, bottom: 90},
+	viewFont: ROM_fontSystem9,
+};
+AddStepForm(pairSlip, pairBoxLabel);
+StepDeclare(pairSlip, pairBoxLabel, 'pairBoxLabel);
+
+pairBox := {
+	viewClass: clView,
+	viewFlags: vVisible + vClickable,
+	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1),
+	viewBounds: {left: 8, top: 92, right: 228, bottom: 164},
+	ViewClickScript: func(unit)
+	begin
+		fApp:Run('Scribble, [unit]);
+		true;
+	end,
+};
+AddStepForm(pairSlip, pairBox);
+StepDeclare(pairSlip, pairBox, 'pairBox);
+
+// The six digits, large, where the box was.
+pairCode := {
+	_proto: protoStaticText,
+	text: "",
+	viewBounds: {left: 8, top: 96, right: 228, bottom: 124},
+	viewJustify: vjCenterH + vjTopV + vjParentLeftH + vjParentTopV + oneLineOnly,
+	viewFont: 2 + 18 * 1024 + 0x00100000,
+};
+AddStepForm(pairSlip, pairCode);
+StepDeclare(pairSlip, pairCode, 'pairCode);
+
+pairGo := {
+	_proto: protoTextButton,
+	text: "Pair",
+	viewBounds: {left: 8, top: 174, right: 48, bottom: 188},
+	buttonClickScript: func() fApp:Run('StartPair, []),
+};
+AddStepForm(pairSlip, pairGo);
+StepDeclare(pairSlip, pairGo, 'pairGo);
+
+pairCancel := {
+	_proto: protoTextButton,
+	text: "Cancel",
+	viewBounds: {left: 56, top: 174, right: 100, bottom: 188},
+	buttonClickScript: func() fApp:Run('PairCancel, []),
+};
+AddStepForm(pairSlip, pairCancel);
+
+newt.theForm.pairSlip := pairSlip;
