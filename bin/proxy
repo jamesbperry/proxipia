@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the Proxipia proxy. Arguments are passed through, e.g. bin/proxy --port 8080
+# Run the Proxipia proxy. Arguments are passed through, e.g. bin/proxy --local
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/_java.sh"

@@ -4,7 +4,10 @@ A rendering proxy (Kotlin, `proxy/`), a Mac test window (`simulator/`), and a na
 browser app (`newton/`). See `README.md` for what each does and how to run it.
 
 - Don't push unless told to. Commit only when asked.
-- Proxy: `./gradlew build` builds and runs the tests.
+- Proxy: `./gradlew build` builds and runs the tests. `bin/proxy` with no options serves
+  the network and requires the key (made at the first start); `--local` is this machine
+  with no key, `--unsecure` the network with no key. `--development` opens the local web
+  port that `bin/site-*` and the simulator need.
 
 ## Site scripts
 
@@ -95,7 +98,7 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
   `go`, not `ns` calls of the app's methods: they handle the Internet Enabler's Connect
   slip, which comes up at every open, and they fail aloud. `tools/einstein-headless.md` has
   the build, the screen positions and the traps. The proxy must be running at
-  127.0.0.1:8081.
+  127.0.0.1:5450.
 - `newton/test-emulator.sh` checks opening and loading on that Newton, and that `open`,
   `go` and `close` end where the pen and keyboard do (`ALL PASSED`); run it after changing
   `bin/newton` or how the app connects, opens or closes. A new shortcut in `bin/newton`
@@ -120,7 +123,7 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
 
 ### The wire format
 
-The app talks to the proxy's Newton port (default 8081), not to the web port. One text line
+The app talks to the proxy's Newton port (default 5450), not to the web port. One text line
 per request (`go PART TEXT`, `edit PART URL`, `img WIDTH URL`, or `img WIDTH,GAMMA URL` with
 the gamma from the app's Prefs in tenths, 10 to 20); the reply is a decimal byte
 count as eight ASCII digits, then that many bytes of Newton Streamed Object Format (the app

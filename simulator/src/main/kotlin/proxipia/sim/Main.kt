@@ -25,7 +25,7 @@ import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 const val USAGE = """Usage: sim [options]
-  --proxy URL        the Proxipia proxy to browse through (default http://localhost:8080)
+  --proxy URL        the Proxipia proxy to browse through (default http://localhost:5449)
   --zoom N           magnification, 1 to 8 (default 2)
   --landscape        start at 480 x 320 instead of 320 x 480
   --url ADDRESS      page to open at start (an address, or words to search for)
@@ -35,7 +35,7 @@ const val USAGE = """Usage: sim [options]
   --click X,Y        with --selftest, a point on the Newton screen in Newton pixels"""
 
 data class Options(
-    val proxy: String = "http://localhost:8080",
+    val proxy: String = "http://localhost:5449",
     val zoom: Int = 2,
     val landscape: Boolean = false,
     val url: String? = null,

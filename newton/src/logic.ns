@@ -130,6 +130,13 @@ ProxLogic := {
 	RequestLine: func(verb, number, text)
 		verb & " " & number & " " & self:Trim(text) & "\n",
 
+	// Whether these can be the proxy's address and port, as written in a slip.
+	HostPortOk: func(host, port)
+	begin
+		local n := self:ParseNumber(port);
+		if StrLen(self:Trim(host)) > 0 and n and n >= 1 and n <= 32767 then true else nil;
+	end,
+
 	// The Menu button's items; MenuAction must keep to the same order.
 	MenuItems: func(tidying, dragging)
 		[self:MenuItem("Clean up", tidying), self:MenuItem("Drag to scroll", dragging),

@@ -16,8 +16,8 @@ when a page fails to load or renders incorrectly.
 
 | Message | Cause | Resolution |
 |---|---|---|
-| "This proxy asks for a key, and the request did not have the right one." | The proxy has a key, and the app has none or a different one. | Compare the contents of `~/.proxipia/key` with **Prefs > Key**. |
-| "The proxy does not have the key written in Settings. Nothing was sent to it." | The app has a key, and the proxy has none or a different one. | Confirm that the proxy printed "the Newton port asks for the key in ..." at startup. |
+| "This proxy asks for a key, and the request did not have the right one." | The proxy requires its key, and the app has none or a different one. | Compare the contents of `~/.proxipia/key` with **Menu > Settings > Key**. |
+| "The proxy does not have the key written in Settings. Nothing was sent to it." | The app has a key, and the proxy uses a different one, or none because it was started with `--local` or `--unsecure`. | Confirm that the proxy printed "the Newton port asks for the key in ..." at startup, or clear the key in Settings. |
 | "The reply was not the proxy's own, or was changed on the way. It was not used." | The reply failed its integrity check. Either it was modified in transit, or the app and the proxy were built from different versions. | Rebuild and restart the proxy, rebuild and reinstall the app, then retry. |
 | "This site wants to check that a person is reading" | The site returned a bot challenge. | The proxy has opened the challenge in its browser. Complete it, run `bin/browser hide`, and reload the page. |
 | A blank page, or "(This page has no text.)" | The site returned something other than the expected page. | Run `bin/browser show` and open the same URL in a new tab to see what the site is serving. |
@@ -26,8 +26,8 @@ when a page fails to load or renders incorrectly.
 
 ## Other problems
 
-**The Newton cannot reach the proxy.** Without `--host 0.0.0.0` the proxy accepts
-connections only from the local machine. If you use `--allow-client`, the address must be
+**The Newton cannot reach the proxy.** With `--local` the proxy accepts connections only
+from the local machine. If you use `--allow-client`, the address must be
 the one the host actually sees: behind a travel router, that is the router's address, not
 the Newton's (see [`NETWORK.md`](NETWORK.md)). macOS may also prompt once to allow Java to
 accept incoming connections.
@@ -35,7 +35,7 @@ accept incoming connections.
 **The proxy fails to start with "address already in use".** Another instance is running.
 Stop it:
 
-    kill $(lsof -nP -t -iTCP:8081 -sTCP:LISTEN)
+    kill $(lsof -nP -t -iTCP:5450 -sTCP:LISTEN)
 
 **A site shows you as signed out.** Run `bin/browser show`, sign in again, then
 `bin/browser hide`.

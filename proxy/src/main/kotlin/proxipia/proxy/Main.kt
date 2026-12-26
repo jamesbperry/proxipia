@@ -34,39 +34,55 @@ fun Config.allows(address: String?): Boolean {
 }
 
 data class Config(
-    val host: String = "127.0.0.1",
-    val port: Int = 8080,
+    // Where the Newton port listens when --host names an address; see newtonHost.
+    val host: String? = null,
+    // --local: this machine only, no key. --unsecure: the network, no key.
+    val local: Boolean = false,
+    val unsecure: Boolean = false,
+    val port: Int = 5450,
+    // --development: the web port the site tools and the simulator use, or null for none.
+    val devPort: Int? = null,
     val viewportWidth: Int = 480,
     val maxImageWidth: Int = 300,
-    val newtonPort: Int = 8081,
     // "edge" or "chrome": the installed browser every page is read through (see bin/browser).
     val browser: String = "edge",
     val attachUrl: String = "http://127.0.0.1:9222",
     // Addresses that may use the proxy besides this Mac itself; empty lets anyone in.
     val clients: List<String> = emptyList(),
-    // The key the Newton app must prove it has; no file there, no key asked for.
+    // The key the Newton app must prove it has; made at the first start that needs one.
     val keyFile: String = System.getProperty("user.home") + "/.proxipia/key",
     val newKey: Boolean = false,
-    val noKey: Boolean = false,
     // Pages laid out by hand for the Newton (SiteScripts.kt).
     val sitesDir: java.io.File = java.io.File("sites"),
     val rulesFile: String = System.getProperty("user.home") + "/.proxipia/rules.txt",
 ) {
+    val keyed: Boolean get() = !local && !unsecure
+    val newtonHost: String get() = host ?: if (local) LOOPBACK else "0.0.0.0"
+
     companion object {
+        // The HTML port has no key, so it never leaves this machine.
+        const val LOOPBACK = "127.0.0.1"
+        const val DEV_PORT = 5449
+
         const val USAGE = """Usage: proxy [options]
-  --host ADDR         address to listen on (default 127.0.0.1; use 0.0.0.0 to serve the network)
-  --port N            port to listen on (default 8080)
+With no options the Newton port listens on the network and requires the key, which is
+made and printed at the first start.
+
+  --local             this machine only, and no key: for Einstein on the same machine
+  --unsecure          the network, and no key: anyone who can reach the port can use it
+  --host ADDR         one address for the Newton port to listen on (default: all of them)
+  --port N            port for the Newton app (default 5450; 0 turns it off)
+  --development [N]   also open the development web port that the site tools (bin/site-*)
+                      and the simulator use, on this machine only (default port 5449)
   --viewport N        page layout width in pixels (default 480)
   --image-width N     widest image to send, in pixels (default 300)
-  --newton-port N     port for the Newton app (default 8081; 0 turns it off)
   --edge, --chrome    the installed browser every page is read through: Microsoft Edge
                       (the default) or Google Chrome. It runs out of sight with a
                       profile of its own (see bin/browser)
   --attach URL        where that browser listens (default http://127.0.0.1:9222)
-  --allow-client ADDR only this Mac and this address may use the proxy (repeatable)
-  --new-key           make a new key for the Newton app, print it, and ask for it from
-                      then on (kept in ~/.proxipia/key; --key-file FILE to move it)
-  --no-key            do not ask for the key this time
+  --allow-client ADDR only this machine and this address may use the proxy (repeatable)
+  --new-key           replace the key with a new one and print it
+                      (kept in ~/.proxipia/key; --key-file FILE to move it)
   --rules FILE        clean-up rules file (default ~/.proxipia/rules.txt)"""
 
         fun parse(args: Array<String>): Config {
@@ -76,16 +92,20 @@ data class Config(
             while (i < args.size) {
                 when (args[i]) {
                     "--host" -> c = c.copy(host = value())
+                    "--local" -> c = c.copy(local = true)
+                    "--unsecure", "--insecure" -> c = c.copy(unsecure = true)
                     "--port" -> c = c.copy(port = value().toIntOrNull() ?: fail("--port needs a number"))
+                    // The port is optional: a number right after the option is taken as it.
+                    "--development" -> c = c.copy(devPort = args.getOrNull(i + 1)?.toIntOrNull()?.also { i++ } ?: DEV_PORT)
+                    "--newton-port" -> fail("--newton-port is now --port")
                     "--viewport" -> c = c.copy(viewportWidth = value().toIntOrNull() ?: fail("--viewport needs a number"))
                     "--image-width" -> c = c.copy(maxImageWidth = value().toIntOrNull() ?: fail("--image-width needs a number"))
-                    "--newton-port" -> c = c.copy(newtonPort = value().toIntOrNull() ?: fail("--newton-port needs a number"))
                     "--chrome" -> c = c.copy(browser = "chrome")
                     "--edge" -> c = c.copy(browser = "edge")
                     "--attach" -> c = c.copy(attachUrl = value())
                     "--allow-client" -> c = c.copy(clients = c.clients + value())
                     "--new-key" -> c = c.copy(newKey = true)
-                    "--no-key" -> c = c.copy(noKey = true)
+                    "--no-key" -> fail("--no-key is gone: use --local (this machine, no key) or --unsecure (the network, no key)")
                     "--key-file" -> c = c.copy(keyFile = value())
                     "--rules" -> c = c.copy(rulesFile = value())
                     // For building the Newton app.
@@ -95,7 +115,17 @@ data class Config(
                 }
                 i++
             }
+            conflict(c)?.let { fail(it) }
             return c
+        }
+
+        // Why these options cannot go together, or null.
+        fun conflict(c: Config): String? = when {
+            c.local && c.unsecure -> "--local and --unsecure cannot be combined"
+            c.local && c.host != null -> "--local and --host cannot be combined"
+            c.newKey && !c.keyed -> "--new-key cannot be combined with --local or --unsecure, which use no key"
+            c.port <= 0 && c.devPort == null -> "--port 0 leaves nothing to serve without --development"
+            else -> null
         }
 
         private fun fail(message: String): Nothing {
@@ -312,6 +342,21 @@ fun Application.proxipia(config: Config, renderer: Renderer, images: ImageServic
     }
 }
 
+// This machine's IPv4 addresses on its networks, as "ADDRESS (INTERFACE)".
+fun networkAddresses(): List<String> = runCatching {
+    java.net.NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && !it.isLoopback && !it.isVirtual && !it.isPointToPoint }
+        .flatMap { nic -> nic.inetAddresses.toList().filterIsInstance<java.net.Inet4Address>().map { "${it.hostAddress} (${nic.name})" } }
+}.getOrDefault(emptyList())
+
+// What to write in the Newton app's Settings.
+fun settingsLine(addresses: List<String>, port: Int): String = when (addresses.size) {
+    0 -> "Proxipia: no network address was found for the Newton's Settings; the port is $port"
+    1 -> "Proxipia: in the Newton's Settings, enter Proxy address ${addresses[0].substringBefore(' ')} and Port $port"
+    else -> "Proxipia: in the Newton's Settings, enter Port $port and the Proxy address on the Newton's network:\n" +
+        addresses.joinToString("\n") { "    $it" }
+}
+
 fun main(args: Array<String>) {
     val config = Config.parse(args)
     // bin/browser starts the installed browser, out of sight, if it is not running.
@@ -326,23 +371,41 @@ fun main(args: Array<String>) {
     )
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { renderer.close() } })
     println("Proxipia: pages are read through the browser at ${config.attachUrl}")
-    if (config.clients.isNotEmpty()) println("Proxipia: only this Mac and ${config.clients.joinToString()} may connect")
+    if (config.clients.isNotEmpty()) println("Proxipia: only this machine and ${config.clients.joinToString()} may connect")
     println("Proxipia: looking for the browser...")
     runBlocking { renderer.warmUp() }
     val images = ImageService(renderer)
     val rules = RuleStore(java.nio.file.Path.of(config.rulesFile))
-    if (config.newtonPort > 0) {
+    if (config.port > 0) {
         val keyPath = java.nio.file.Path.of(config.keyFile)
         if (config.newKey) {
             println("Proxipia: new key for the Newton app. Write it in Settings there, under Key:\n\n    ${SharedKey.create(keyPath)}\n")
         }
-        val key = if (config.noKey) null else SharedKey.load(keyPath)
-        println(if (key != null) "Proxipia: the Newton port asks for the key in ${config.keyFile}" else "Proxipia: the Newton port asks for no key")
-        NewtonServer(NewtonService(config, renderer, images, rules), key) { config.allows(it) }.start(config.host, config.newtonPort)
-        println("Proxipia: Newton app port ${config.host}:${config.newtonPort}")
+        if (config.keyed && !java.nio.file.Files.exists(keyPath)) {
+            println("Proxipia: made a key for the Newton app. Write it in Settings there, under Key:\n\n    ${SharedKey.create(keyPath)}\n")
+        }
+        val key = if (config.keyed) SharedKey.load(keyPath) ?: error("the key in ${config.keyFile} cannot be read") else null
+        println(
+            when {
+                key != null -> "Proxipia: the Newton port asks for the key in ${config.keyFile}"
+                config.local -> "Proxipia: --local: the Newton port asks for no key and serves this machine only"
+                else -> "Proxipia: WARNING: --unsecure: the Newton port asks for no key. Anyone who can reach it can read\n" +
+                    "          every site its browser is signed in to." +
+                    if (config.clients.isEmpty()) " Use --allow-client to name the Newton." else ""
+            },
+        )
+        NewtonServer(NewtonService(config, renderer, images, rules), key) { config.allows(it) }.start(config.newtonHost, config.port)
+        println("Proxipia: Newton app port ${config.newtonHost}:${config.port}")
+        println(settingsLine(if (config.newtonHost == "0.0.0.0") networkAddresses() else listOf(config.newtonHost), config.port))
     }
-    println("Proxipia: listening on http://${config.host}:${config.port}/")
-    embeddedServer(Netty, port = config.port, host = config.host) {
+    val devPort = config.devPort
+    if (devPort == null) {
+        // The Newton port's threads are daemons.
+        Thread.currentThread().join()
+        return
+    }
+    println("Proxipia: development web port http://${Config.LOOPBACK}:$devPort/ (local only)")
+    embeddedServer(Netty, port = devPort, host = Config.LOOPBACK) {
         proxipia(config, renderer, images, rules)
     }.start(wait = true)
 }

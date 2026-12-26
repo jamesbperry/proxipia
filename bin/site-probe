@@ -11,7 +11,7 @@
 #                                         h (the helpers) and await
 #   bin/site-probe helpers                the helpers a site script is handed as h
 #
-# It reaches into shadow roots. The proxy must be running on this Mac.
+# It reaches into shadow roots. The proxy must be running with --development.
 set -euo pipefail
 [ $# -ge 1 ] || { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -28,7 +28,8 @@ if selector.startswith('js:@'): selector = 'js:' + open(selector[4:]).read()
 body = open(src).read().replace('"__SELECTOR__"', json.dumps(selector)).replace('__COUNT__', str(int(count))).replace('__UP__', str(int(up)))
 open(dst, 'w').write(body)
 PY
-port=${PROXIPIA_PORT:-8080}
+port=${PROXIPIA_PORT:-5449}
+curl -s -o /dev/null "http://127.0.0.1:$port/" || { echo "$(basename "$0"): no proxy on port $port: start it with bin/proxy --development" >&2; exit 1; }
 curl -sS -G "http://127.0.0.1:$port/_dev/snap" --data-urlencode "u=$1" --data-urlencode "out=$work" \
   --data-urlencode "script=$work/probe.js" -d quick=1 > "$work/summary.txt"
 "$root/bin/browser" hide >/dev/null 2>&1 || true

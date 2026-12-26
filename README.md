@@ -18,12 +18,12 @@ Screens captured from the app itself. More in [`docs/demo`](docs/demo).
 ## Why?
 I wanted a non-phone way to drink coffee and read the news.     
 And because Newtons have been awesome since the '90s, but modern (and secure) websites are out of reach for these 
-little guys and their 4MB of RAM.
+little guys and their cool 4MB of RAM.
 
 ## How it works
 
     MessagePad                      Host machine
-    ┌──────────────┐   TCP 8081   ┌───────────┐  DevTools  ┌───────────────┐
+    ┌──────────────┐   TCP 5450   ┌───────────┐  DevTools  ┌───────────────┐
     │ Proxipia app │ ───────────> │   Proxy   │ ─────────> │ Edge / Chrome │ ──> the web
     └──────────────┘ <─────────── └───────────┘ <───────── └───────────────┘
                       page blocks,              rendered page
@@ -35,10 +35,11 @@ little guys and their 4MB of RAM.
 - **The app** (NewtonScript, Newton OS 2.1) receives pages as Newton data structures
   rather than HTML, so there is no parser on the device, and lays them out with native
   views.
-- **[Site scripts](#site-scripts)** are optional per-site layouts. Four are included, and
+- **[A shared key](#security)** adds mutual authentication and integrity verification
+    between the app and the proxy. Not needed for `--local` (emulator) mode. Can be disabled entirely but that is a bad 
+  idea.
+- **[Site scripts](#site-scripts)** are optional per-site layouts. Three are included, and
   the tooling to generate more is part of the repository.
-- **[A shared key](#security)** optionally adds mutual authentication and reply integrity
-  between the app and the proxy.
 
 ## Requirements
 
@@ -54,22 +55,20 @@ little guys and their 4MB of RAM.
     bin/proxy                  # start the proxy
     newton/build.sh            # write newton/build/Proxipia.pkg
 
-Install the package, removing any earlier version first.
+Install the package onto your Newton (real or emulated), removing any earlier version
+first. On its first launch the app asks for the proxy's address, port and
+[key](#security), all of which the proxy prints when it starts.
 
-**In Einstein on the same machine**, the app works as installed: it targets 127.0.0.1,
-port 8081.
+**In Einstein on the same machine**, start the proxy with `bin/proxy --local`. The app
+detects Einstein and offers **Local Mode**, checked by default, which needs no address
+or key. Uncheck it to enter them and use a keyed proxy instead.
 
-**On a MessagePad**, enter the host's IP address under **Menu > Settings > Proxy address**, and
-start the proxy so that it accepts that device:
-
-    bin/proxy --host 0.0.0.0 --allow-client NEWTON_ADDRESS
-
-[`NETWORK.md`](NETWORK.md) documents one way to connect a Newton's 802.11b card to a modern
-network. On any network you do not fully control, [set a key](#security) first.
+**On a MessagePad**, [`NETWORK.md`](NETWORK.md) documents one way to connect a Newton's
+802.11b card to a modern network.
 
 ## Using the app
 
-It behaves like any browser. What is specific to Proxipia:
+It behaves like a browser... mostly. What is specific to Proxipia:
 
 - **Scrolling.** Use the Newton's scroll arrows. With **Menu > Drag to scroll** checked,
   the pen also drags the page, including sideways across wide tables. The up arrow in the
@@ -84,13 +83,17 @@ It behaves like any browser. What is specific to Proxipia:
 
     bin/proxy [options]
 
-| Option | Effect |
-|---|---|
-| `--host 0.0.0.0` | Accept connections from the network. The default is localhost only. |
-| `--allow-client ADDR` | Accept connections only from the local machine and `ADDR`. Repeatable. |
-| `--chrome` | Use Google Chrome instead of Microsoft Edge. |
-| `--new-key`, `--no-key` | See [Security](#security). |
-| `--newton-port N` | Serve the app on a port other than 8081. |
+| Option | Effect                                                                                                   |
+|---|----------------------------------------------------------------------------------------------------------|
+| *(none)* | Accept connections from the network, and require the key.                                                |
+| `--local` | Accept connections from the local machine only, with no key. For Einstein.                               |
+| `--unsecure` | Accept connections from the network with no key. This is probably a bad idea. See [Security](#security). |
+| `--allow-client ADDR` | Accept connections only from the local machine and `ADDR`. Repeatable.                                   |
+| `--host ADDR` | Listen on one address instead of all of them.                                                            |
+| `--new-key` | Replace the key with a new one.                                                                          |
+| `--development` | Also open the local web port that the [site-script tools](#writing-your-own) use.                        |
+| `--chrome` | Use Google Chrome instead of Microsoft Edge.                                                             |
+| `--port N` | Serve the app on a port other than 5450.                                                                 |
 
 `bin/proxy --help` lists the rest.
 
@@ -112,13 +115,11 @@ browser, and reload.
 
 ## Security
 
-By default the proxy accepts any request that reaches its port. A shared key restricts it
-to your Newton and protects replies from tampering.
-
-    bin/proxy --new-key          # prints a key such as  k7mq-x3hf-2abc-9wzt-p4de
-
-Enter the key under **Menu > Settings > Key**; dashes, spaces and case are ignored. It is stored in
-`~/.proxipia/key` and required from then on (`--no-key` skips it for one run). With a key:
+The proxy requires a shared key, which restricts it to your Newton and protects replies
+from tampering. Its first start creates the key and prints it, in the form
+`k7mq-x3hf-2abc-9wzt-p4de`. Enter it under **Menu > Settings > Key**; dashes, spaces and
+case are ignored. The key is stored in `~/.proxipia/key`, and `bin/proxy --new-key`
+replaces it. The key provides:
 
 - **Mutual authentication.** Each side proves it holds the key before the other proceeds.
 - **Reply integrity.** Every reply carries an HMAC-SHA1 tag over its content and the
@@ -130,12 +131,13 @@ What to keep in mind:
 - **Nothing is encrypted.** Pages travel to the Newton in the clear, so on open Wi-Fi
   anyone in range can read them, subscriber content included.
 - **Access to the proxy is access to your sign-ins.** Anyone who can issue requests can
-  read any site you are signed in to in its browser. Use a key together with
-  `--allow-client` whenever you use `--host 0.0.0.0`. Credentials themselves never leave
-  the host.
-- **Port 8080 is outside the key.** The proxy also serves pages as HTML there for
-  development ([`BUILD.md`](BUILD.md)). It is bound to localhost unless you pass `--host`,
-  and `--allow-client` applies to it.
+  read any site you are signed in to in its browser. `--allow-client` narrows that
+  further to one address. Credentials themselves never leave the host.
+- **`--unsecure` removes the key on a network port.** Use it only on a network you fully
+  control, together with `--allow-client`. `--local` also runs without a key, but accepts
+  connections from the local machine only.
+- **`--development` opens a port outside the key.** The site-script tools use it
+  ([`BUILD.md`](BUILD.md)). It accepts connections from the local machine only.
 - **The app and the proxy must be built from the same version.**
 
 ## Site scripts
@@ -163,6 +165,8 @@ function that runs inside the live page and returns simplified HTML. Scripts are
 on every request, so you can edit one and refresh on the Newton without restarting the
 proxy. Pages that no script claims fall through to the general extraction. Scripts work
 with what the page delivers to you as a reader and do not bypass paywalls.
+
+The tools need the proxy started with `--development`:
 
 | Tool | Purpose |
 |---|---|
@@ -208,7 +212,7 @@ how to resolve it.
 | `proxy/` | The proxy (Kotlin) |
 | `newton/` | The Newton app (NewtonScript) |
 | `sites/` | Site scripts |
-| `simulator/` | A desktop preview window for the proxy's HTML port |
+| `simulator/` | A desktop preview window for the proxy's development port |
 | `bin/`, `tools/` | Launchers, build tools and test tools |
 
     ./gradlew build              # build the proxy and run its tests
@@ -220,3 +224,6 @@ how to resolve it.
 - [`tools/einstein-headless.md`](tools/einstein-headless.md): `bin/newton`, which drives a
   headless Einstein from the command line.
 - [`NETWORK.md`](NETWORK.md): a worked example of putting a MessagePad on modern Wi-Fi.
+
+Our new frenemy/overlord Claude helped out a lot with the grunt work on this.
+The design and architecture are manmade.

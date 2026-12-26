@@ -72,6 +72,37 @@ class ClientsTest {
         assertEquals(false, closed.allows("192.168.8.77"))
         assertEquals(false, closed.allows(null))
     }
+
+    @Test
+    fun startupSaysWhatToEnterInSettings() {
+        assertEquals("Proxipia: in the Newton's Settings, enter Proxy address 10.0.0.5 and Port 5450", settingsLine(listOf("10.0.0.5 (en0)"), 5450))
+        assertEquals(true, settingsLine(listOf("10.0.0.5 (en0)", "192.168.8.2 (en7)"), 5450).endsWith("    10.0.0.5 (en0)\n    192.168.8.2 (en7)"))
+        assertEquals(true, settingsLine(emptyList(), 5450).contains("no network address"))
+    }
+
+    @Test
+    fun theKeyAndTheNetworkAreTheDefault() {
+        val plain = Config.parse(arrayOf())
+        assertEquals(true, plain.keyed)
+        assertEquals("0.0.0.0", plain.newtonHost)
+        val local = Config.parse(arrayOf("--local"))
+        assertEquals(false, local.keyed)
+        assertEquals("127.0.0.1", local.newtonHost)
+        val unsecure = Config.parse(arrayOf("--unsecure", "--host", "192.168.8.2"))
+        assertEquals(false, unsecure.keyed)
+        assertEquals("192.168.8.2", unsecure.newtonHost)
+        assertEquals(null, Config.conflict(plain.copy(newKey = true)))
+        assertEquals(null, plain.devPort)
+        assertEquals(5449, Config.parse(arrayOf("--development")).devPort)
+        assertEquals(5449, Config.parse(arrayOf("--development", "--local")).devPort)
+        val moved = Config.parse(arrayOf("--development", "6000", "--local"))
+        assertEquals(6000, moved.devPort)
+        assertEquals(true, moved.local)
+        assertEquals(true, Config.conflict(Config(port = 0)) != null)
+        assertEquals(true, Config.conflict(Config(local = true, unsecure = true)) != null)
+        assertEquals(true, Config.conflict(Config(local = true, host = "0.0.0.0")) != null)
+        assertEquals(true, Config.conflict(Config(unsecure = true, newKey = true)) != null)
+    }
 }
 
 class SharedKeyTest {

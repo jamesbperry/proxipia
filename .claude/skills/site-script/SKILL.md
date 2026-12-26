@@ -41,7 +41,7 @@ A script for the listings and nothing for the articles is a common and good answ
 
 ## The tools
 
-The proxy must be running on this Mac (the user usually has it up). Give output folders in
+The proxy must be running on this Mac with `--development` (the tools say so if it is not). Give output folders in
 the scratchpad. Every tool reads the page once.
 
 - `bin/site-snap URL FOLDER [general] [quick] [script=FILE] [rule=RULE]` prints which script
@@ -217,5 +217,4 @@ plain ones, emoji go.
 - `sites/*.js`, for how a particular problem was solved, once you know which problem you
   have: a nameplate drawn from a stylesheet and a check that a picture crop exists
   (`nytimes.js`); a note where a page stops for readers not signed in (`wsj.js`); a logo
-  that is a picture file, and related links as one line (`npr.js`); facts read from custom
-  elements' attributes, shadow roots, and replies set in (`reddit.js`).
+  that is a picture file, and related links as one line (`npr.js`).

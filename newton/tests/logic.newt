@@ -153,6 +153,11 @@ try
 	call Check with ("picture request", L:RequestLine("img", L:PictureNumber(250, 10), "https://a.com/b.jpg"), "img 250,10 https://a.com/b.jpg\n");
 	call Check with ("gamma text", L:GammaText(15), "1.5");
 	call Check with ("gamma text whole", L:GammaText(20), "2.0");
+	call Check with ("host and port ok", L:HostPortOk(" 10.0.0.5 ", "5450"), true);
+	call Check with ("host empty", L:HostPortOk("  ", "5450"), nil);
+	call Check with ("port empty", L:HostPortOk("10.0.0.5", ""), nil);
+	call Check with ("port too high", L:HostPortOk("10.0.0.5", "40000"), nil);
+	call Check with ("port zero", L:HostPortOk("10.0.0.5", "0"), nil);
 	call Check with ("menu length", Length(L:MenuItems(nil, nil)), 5);
 	call Check with ("menu plain item", L:MenuItems(nil, true)[0], "Clean up");
 	call Check with ("menu marked item", L:MenuItems(nil, true)[1].item, "Drag to scroll");

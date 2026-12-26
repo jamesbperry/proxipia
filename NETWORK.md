@@ -16,7 +16,7 @@ been confirmed on the router.
 ## Topology
 
     Newton  ))) open 2.4 GHz guest network (((  travel router  ))) home Wi-Fi (((  host
-    WaveLAN card, 802.11b, no encryption        one rule: TCP to the host, port 8081
+    WaveLAN card, 802.11b, no encryption        one rule: TCP to the host, port 5450
 
 - The Newton's card supports only 802.11b and no modern encryption, so it requires an
   **open** network. The router's **guest** network suits this: guest clients are isolated
@@ -163,7 +163,7 @@ your own names:
     uci set firewall.newton_proxy.src='guestzone'
     uci set firewall.newton_proxy.dest='wan'
     uci set firewall.newton_proxy.dest_ip='HOST_ADDRESS'
-    uci set firewall.newton_proxy.dest_port='8081'
+    uci set firewall.newton_proxy.dest_port='5450'
     uci set firewall.newton_proxy.proto='tcp'
     uci set firewall.newton_proxy.target='ACCEPT'
 
@@ -191,7 +191,7 @@ To revert:
 
 ## What this protects
 
-- **Someone who joins the open network** can reach exactly one thing: port 8081 on the
+- **Someone who joins the open network** can reach exactly one thing: port 5450 on the
   host, which rejects any request made without the key (see "Security" in the
   [README](README.md#security)).
 - **A passive listener** can still read everything the Newton sends and receives. Neither

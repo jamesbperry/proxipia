@@ -18,7 +18,7 @@ scripts in `bin/` locate it automatically. Otherwise, set `JAVA_HOME`.
 
     ./gradlew build              # compile everything and run the tests
     ./gradlew :proxy:installDist # the distribution that bin/proxy runs
-    bin/proxy                    # Newton port 8081, HTML port 8080
+    bin/proxy --local --development   # Newton port 5450 with no key, development port 5449
 
 If `./gradlew` cannot find Java in a new shell, run `. bin/_java.sh` first. The build runs
 on JDK 27 and emits Java 21 bytecode, because Kotlin 2.4 cannot yet target 27.
@@ -26,19 +26,20 @@ on JDK 27 and emits Java 21 bytecode, because Kotlin 2.4 cannot yet target 27.
 The proxy requires Microsoft Edge or Google Chrome in `/Applications` and renders every
 page through it. See "The browser" in the [README](README.md#the-browser).
 
-### The HTML port and the simulator
+### The development port and the simulator
 
-For working on the proxy without a Newton, the proxy also serves each page as 1990s-style
-HTML on a second port, with the target URL encoded in the path:
+For working on the proxy without a Newton, `--development` opens a second port. It serves
+the site-script tools (`bin/site-*`), and each page as 1990s-style HTML with the target
+URL encoded in the path:
 
-    http://127.0.0.1:8080/https/www.example.com/path?query=1
+    http://127.0.0.1:5449/https/www.example.com/path?query=1
 
 Links and forms are rewritten to the same scheme, images are converted to 16-gray GIFs,
 and every page ends with **Clean up** and **Rules** links for managing clean-up rules. The
-Newton app does not use this port, and the shared key does not protect it: keep it bound
-to localhost, or restrict it with `--allow-client`. `--port N` changes the port.
+Newton app does not use this port, and the shared key does not protect it, so it accepts
+connections from the local machine only. `--development N` uses port N instead of 5449.
 
-    bin/sim --zoom 3             # a Newton-sized window onto the HTML port
+    bin/sim --zoom 3             # a Newton-sized window onto the development port
 
 The simulator displays a 320 x 480 (or 480 x 320) 16-gray screen and renders pages with
 Swing's HTML 3.2 engine. It is a quick preview, not the app and not an emulator: fonts and
@@ -132,15 +133,16 @@ the proxy nor a C compiler:
 Newton, Newton Internet Enabler with Einstein's network card driver. Einstein's
 Help > Install Essentials provides both.
 
-1. Start the proxy with `bin/proxy`.
+1. Start the proxy with `bin/proxy --local`, which serves the local machine without a key.
 2. Delete any existing Proxipia from Extras: hold the pen on its icon, tap the Routing
    (envelope) button, and choose Delete.
 3. Drag `Proxipia.pkg` onto the Einstein window.
-4. Open Proxipia. A fresh install already targets 127.0.0.1, port 8081. If the proxy has a
-   key, open Menu > Settings, enter it under Key, and close Settings.
+4. Open Proxipia. On its first launch it offers Local Mode, already checked, with port
+   5450 filled in. Tap Connect.
 
-**On a MessagePad.** Start the proxy with `bin/proxy --host 0.0.0.0`, install the package
-with your usual package installer, and enter the host's address in Settings.
+**On a MessagePad.** Start the proxy with `bin/proxy`, which prints its key at the first
+start, along with the address to use. Install the package with your usual package
+installer, and enter the address and the key when the app first asks.
 
 ## 5. Pitfalls
 

@@ -10,7 +10,7 @@ kAppLabel := "Proxipia";
 constant kPrefsSymbol := '|Proxipia:TRH|;
 constant kDefaultHome := "https://en.wikipedia.org/wiki/Apple_Newton";
 constant kDefaultHost := "127.0.0.1";   // Einstein reaches its host at this address
-constant kDefaultPort := 8081;
+constant kDefaultPort := 5450;
 constant kHeaderBytes := 8;
 constant kHelloBytes := 56;          // the proxy's answer to hello: 16 hex digits and a 40-digit tag
 constant kTagBytes := 40;            // the tag in front of a reply to a request made with a key
@@ -83,8 +83,11 @@ newt.theForm := {
 		local b := GetAppParams();
 		self.viewBounds := {left: b.appAreaLeft, top: b.appAreaTop,
 			right: b.appAreaLeft + b.appAreaWidth, bottom: b.appAreaTop + b.appAreaHeight};
+		// A new entry has no address and setUp nil: the first-run slip asks (OpenSetup).
 		self.fPrefs := GetAppPrefs(kPrefsSymbol,
-			{host: kDefaultHost, port: kDefaultPort, fontSize: 10, home: kDefaultHome});
+			{host: "", port: kDefaultPort, fontSize: 10, home: kDefaultHome, setUp: nil});
+		// Prefs from before the first-run slip already have an address.
+		if not HasSlot(fPrefs, 'setUp) then fPrefs.setUp := true;
 		// Older prefs have no home page.
 		if not HasSlot(fPrefs, 'home) then fPrefs.home := kDefaultHome;
 		if not HasSlot(fPrefs, 'scroll) then fPrefs.scroll := true;
@@ -115,7 +118,40 @@ newt.theForm := {
 	begin
 		self:UpdatePager();
 		self:UpdateDone();
-		if StrLen(fPrefs.home) > 0 then AddDeferredSend(self, 'GoHome, nil);
+		if not fPrefs.setUp then AddDeferredSend(self, 'OpenSetup, nil)
+		else if StrLen(fPrefs.home) > 0 then AddDeferredSend(self, 'GoHome, nil);
+	end,
+
+	// Einstein adds this function to the Newton it emulates; a MessagePad has none.
+	InEinstein: func()
+		if GlobalFnExists('GetEinsteinVersionString) then true else nil,
+
+	// The first-run slip: modal, and closed only by its Connect button.
+	OpenSetup: func()
+	begin
+		self:CloseSlip();
+		fSlip := BuildContext({_proto: self.setupSlip, fApp: self});
+		fSlip:FilterDialog();
+		nil;
+	end,
+
+	// localMode: Einstein's Local Mode, where the address and key fields are hidden.
+	FinishSetup: func(host, port, key, localMode)
+	begin
+		if localMode then begin
+			host := kDefaultHost;
+			key := "";
+		end;
+		if not logic:HostPortOk(host, port) then
+			return self:Notify(kNotifyQAlert, "Proxipia", "Enter the proxy's address, and a port from 1 to 32767. The proxy prints both when it starts.");
+		fPrefs.host := logic:Trim(host);
+		fPrefs.port := logic:ParseNumber(port);
+		fPrefs.key := logic:Trim(key);
+		fPrefs.setUp := true;
+		EntryChangeXmit(fPrefs, nil);
+		self:CloseSlip();
+		if StrLen(fPrefs.home) > 0 then self:GoHome();
+		nil;
 	end,
 
 	GoHome: func()
@@ -693,7 +729,7 @@ newt.theForm := {
 		local cleanHost := logic:Trim(host);
 		local cleanPort := logic:ParseNumber(port);
 		// The slip is already closing, so what can be kept is kept.
-		if StrLen(cleanHost) = 0 or not cleanPort or cleanPort < 1 or cleanPort > 32767 then
+		if not logic:HostPortOk(host, port) then
 			self:Notify(kNotifyQAlert, "Proxipia", "The proxy's address and port were left as they were: the address cannot be empty, and the port is a number from 1 to 32767.")
 		else begin
 			fPrefs.host := cleanHost;
@@ -973,6 +1009,7 @@ newt.theForm := {
 
 	Fetch: func(verb, number, text, mode, target)
 	begin
+		if not fPrefs.setUp then return self:OpenSetup();
 		local dim := fDimNext;
 		fDimNext := nil;
 		if fBusy then begin
@@ -1487,6 +1524,7 @@ newt.theForm := {
 	},
 
 	prefsSlip: nil,     // set below, once its children are added
+	setupSlip: nil,
 };
 
 // ---- The main view's children
@@ -1847,3 +1885,116 @@ prefsCancel := {
 AddStepForm(prefsSlip, prefsCancel);
 
 newt.theForm.prefsSlip := prefsSlip;
+
+// ---- The first-run slip
+
+// In Einstein it opens in Local Mode: the proxy is on the machine the emulator runs on,
+// started with --local, so there is no address or key to ask for.
+setupSlip := {
+	_proto: protoFloater,
+	viewBounds: {left: 0, top: 60, right: 236, bottom: 262},
+	fApp: nil,
+	ViewSetupDoneScript: func()
+	begin
+		if not fApp:InEinstein() then setupLocal:Hide();
+		self:ShowMode();
+		nil;
+	end,
+	InLocalMode: func()
+		if fApp:InEinstein() and setupLocal.viewValue then true else nil,
+	ShowMode: func()
+	begin
+		if self:InLocalMode() then begin
+			setupHost:Hide(); setupKeyLabel:Hide(); setupKey:Hide();
+			setupNote:Show();
+		end
+		else begin
+			setupNote:Hide();
+			setupHost:Show(); setupKeyLabel:Show(); setupKey:Show();
+		end;
+		nil;
+	end,
+};
+
+setupIntro := {
+	_proto: protoStaticText,
+	text: "Welcome to Proxipia. Enter what the proxy printed when it started.",
+	viewBounds: {left: 8, top: 8, right: 228, bottom: 34},
+	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
+	viewFont: ROM_fontSystem9Bold,
+};
+AddStepForm(setupSlip, setupIntro);
+
+setupLocal := {
+	_proto: protoCheckbox,
+	text: "Local Mode",
+	buttonValue: true,
+	viewBounds: {left: 8, top: 40, right: 228, bottom: 56},
+	viewSetupFormScript: func() self.viewValue := true,
+	ValueChanged: func() self:ShowMode(),
+};
+AddStepForm(setupSlip, setupLocal);
+StepDeclare(setupSlip, setupLocal, 'setupLocal);
+
+setupPort := {
+	_proto: protoLabelInputLine,
+	label: "Port",
+	viewBounds: {left: 8, top: 60, right: 228, bottom: 82},
+	textSetup: func() fApp.fPrefs.port & "",
+};
+AddStepForm(setupSlip, setupPort);
+StepDeclare(setupSlip, setupPort, 'setupPort);
+
+// Shown in Local Mode, where the address and key would be.
+setupNote := {
+	_proto: protoStaticText,
+	text: "The proxy runs on this computer, started with --local. No key is used.",
+	viewBounds: {left: 8, top: 92, right: 228, bottom: 132},
+	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
+	viewFont: ROM_fontSystem9,
+};
+AddStepForm(setupSlip, setupNote);
+StepDeclare(setupSlip, setupNote, 'setupNote);
+
+setupHost := {
+	_proto: protoLabelInputLine,
+	label: "Proxy address",
+	viewBounds: {left: 8, top: 86, right: 228, bottom: 108},
+	textSetup: func() Clone(fApp.fPrefs.host),
+};
+AddStepForm(setupSlip, setupHost);
+StepDeclare(setupSlip, setupHost, 'setupHost);
+
+setupKeyLabel := {
+	_proto: protoStaticText,
+	text: "Key, if the proxy asks for one",
+	viewBounds: {left: 8, top: 116, right: 228, bottom: 128},
+	viewFont: ROM_fontSystem9Bold,
+};
+AddStepForm(setupSlip, setupKeyLabel);
+StepDeclare(setupSlip, setupKeyLabel, 'setupKeyLabel);
+
+setupKey := {
+	viewClass: clParagraphView,
+	viewFlags: vVisible + vClickable + vStrokesAllowed + vGesturesAllowed + vCharsAllowed
+		+ vNumbersAllowed + vLettersAllowed + vPunctuationAllowed,
+	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfInset(1),
+	viewBounds: {left: 8, top: 130, right: 228, bottom: 162},
+	viewJustify: vjLeftH + vjTopV + vjParentLeftH + vjParentTopV,
+	viewFont: editFont10,
+	text: "",
+	viewSetupFormScript: func() self.text := Clone(fApp.fPrefs.key),
+};
+AddStepForm(setupSlip, setupKey);
+StepDeclare(setupSlip, setupKey, 'setupKey);
+
+setupConnect := {
+	_proto: protoTextButton,
+	text: "Connect",
+	viewBounds: {left: 8, top: 174, right: 64, bottom: 188},
+	buttonClickScript: func()
+		fApp:Run('FinishSetup, [setupHost.entryLine.text, setupPort.entryLine.text, setupKey.text, self:InLocalMode()]),
+};
+AddStepForm(setupSlip, setupConnect);
+
+newt.theForm.setupSlip := setupSlip;
