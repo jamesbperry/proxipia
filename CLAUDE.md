@@ -94,7 +94,8 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
 - The app runs in Einstein, and you can run it yourself: `bin/newton` drives a headless
   Einstein with a Newton of its own (`start`, `app` to build, reinstall and open, `open`,
   `go URL`, `tap`, `drag`, `ns 'CODE'`, `wait`, `shot FILE.png`, `sheet`, then Read the
-  PNG). After changing the app, check it there before reporting. Use `open`, `close` and
+  PNG; `rotate landscape|portrait` and `buttons left|right` for the turned screen, which
+  the bar's buttons follow through `ReorientToScreen` and `logic:ButtonBar`). After changing the app, check it there before reporting. Use `open`, `close` and
   `go`, not `ns` calls of the app's methods: they handle the Internet Enabler's Connect
   slip, which comes up at every open, and they fail aloud. `tools/einstein-headless.md` has
   the build, the screen positions and the traps. The proxy must be running at

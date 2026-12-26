@@ -75,6 +75,10 @@ It behaves like a browser... mostly. What is specific to Proxipia:
   button bar jumps to the top.
 - **Long pages** arrive in parts. By default the next part is appended as you approach
   the end; **Settings > Scroll through long pages** switches to `<` and `>` buttons.
+- **Text size.** The slider beside Menu has five steps, from 9-point to 14-point body
+  text.
+- **Rotation.** The app follows Extras > Rotate; with the system buttons on the left, its
+  button bar is mirrored.
 - **Settings > Lighten pictures** adjusts image gamma from 1.0 to 2.0. Photographs tend to
   render dark on the Newton's display; the setting applies to images loaded afterwards.
 - **Menu > Clean up** hides unwanted parts of a site. See [Clean-up rules](#clean-up-rules).

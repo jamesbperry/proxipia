@@ -70,6 +70,12 @@ matters. `open` and `go` are the two commands that verify their own result.
   back to where you started. Prefer pages where the content of interest is near the top:
   `bin/site-snap URL FOLDER quick` writes the page as the Newton receives it to
   `outline.txt`.
+- **`rotate landscape|portrait`** turns the screen through Extras > Rotate (Right, and
+  Left to return), and **`buttons left|right`** moves the system buttons in landscape.
+  Both check the result and print it, as does `screen`. Screenshots and pen coordinates
+  follow the screen as turned (480 x 320 in landscape). `open`, `close` and `go` work in
+  either: they find the system slips wherever they sit. The coordinates below and
+  `newton/test-emulator.sh` are for portrait, so turn back when done.
 - **`type TEXT`** sends key presses as a Newton keyboard would (US layout), holding Shift
   for capitals and symbols. Tap the target field first. `keydown CODE` and `keyup CODE`
   hold and release a single key; Shift is 56.
@@ -126,4 +132,9 @@ In Newton pixels, for Proxipia as it opens (320 x 480):
 | Settings: Lighten slider | x 50 (1.0) to 266 (2.0) at y 271; a drag must start on the knob |
 | An alert's close box | 246 275 |
 | Connect slip: Connect, close | 217 279, 257 279 |
+
+In landscape the app is 434 wide beside the system buttons (which take x 0 to 45 when on
+the left) and its bar is at y 309. With the buttons on the left the bar is mirrored: top
+of page, Menu, Done on the left, then `<` `>`, Back and the close box on the right
+(`ButtonBar` in `logic.ns`).
 | Ethernet card slip: close | 247 177 |

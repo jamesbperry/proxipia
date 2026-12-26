@@ -6,35 +6,51 @@ ProxLogic := {
 	kBold: 1, kItalic: 2, kUnderline: 4, kMono: 8, kLink: 16,
 
 	// Packed font spec: family + size * 1024 + face. Family 2 is the simple font.
-	FontFor: func(kind, flags, size)
+	// level is the text size, -2 (smallest) to 2.
+	FontFor: func(kind, flags, level)
 	begin
 		local face := 0;
-		local points := size;
-		if kind = 1 then begin points := 18; face := 0x00100000 end
-		else if kind = 2 then begin points := 14; face := 0x00100000 end
-		else if kind = 3 then begin points := 12; face := 0x00100000 end;
+		local sizes := self:TextSizes(level);
+		local points := sizes[0];
+		if kind >= 1 and kind <= 3 then begin points := sizes[kind]; face := 0x00100000 end;
 		if Band(flags, 1) <> 0 then face := Bor(face, 0x00100000);
 		if Band(flags, 2) <> 0 then face := Bor(face, 0x00200000);
 		if Band(flags, 4) <> 0 or Band(flags, 16) <> 0 then face := Bor(face, 0x00400000);
 		2 + points * 1024 + face;
 	end,
 
+	// Points for body text and the three headings. Only sizes the Newton has as drawn
+	// fonts (9, 10, 12, 14, 18): others are scaled and rough.
+	TextSizes: func(level)
+		if level <= -2 then [9, 12, 10, 9]
+		else if level = -1 then [9, 14, 12, 10]
+		else if level = 0 then [10, 18, 14, 12]
+		else if level = 1 then [12, 18, 14, 12]
+		else [14, 18, 18, 14],
+
+	// One level up or down, kept within -2 to 2.
+	TextLevel: func(level, step)
+	begin
+		local n := (if level then level else 0) + step;
+		if n < -2 then -2 else if n > 2 then 2 else n;
+	end,
+
 	// Blocks the proxy marked f use the fancy (serif) font, family 1.
-	FontIn: func(block, flags, size)
-		self:FontFor(block.k, flags, size) - (if block.f then 1 else 0),
+	FontIn: func(block, flags, level)
+		self:FontFor(block.k, flags, level) - (if block.f then 1 else 0),
 
 	// Centred in the room if the proxy marked the block a.
 	LeftFor: func(block, left, right, width)
 		if block.a and width < right - left then left + (right - left - width) div 2 else left,
 
 	// The proxy's [length, flags, ...] as [length, font, ...]; nil if all one plain style.
-	StylesFor: func(block, size)
+	StylesFor: func(block, level)
 	begin
 		if not block.s then return nil;
 		local out := Array(Length(block.s), nil);
 		for i := 0 to Length(block.s) - 2 by 2 do begin
 			out[i] := block.s[i];
-			out[i + 1] := self:FontIn(block, block.s[i + 1], size);
+			out[i + 1] := self:FontIn(block, block.s[i + 1], level);
 		end;
 		out;
 	end,
@@ -142,6 +158,7 @@ ProxLogic := {
 		[self:MenuItem("Clean up", tidying), self:MenuItem("Drag to scroll", dragging),
 			'pickSeparator, "Settings", "Log"],
 
+
 	// $\uFC0B is the check mark.
 	MenuItem: func(text, marked)
 		if marked then {item: text, mark: $\uFC0B} else text,
@@ -153,6 +170,24 @@ ProxLogic := {
 		else if index = 3 then 'OpenPrefs
 		else if index = 4 then 'OpenLog
 		else nil,
+
+	// Left and right edges of the bar's buttons in an app this wide. The clock is at the
+	// left end and the close box at the right. Flipped (system buttons on the left):
+	// top, Menu, text size, Done ... < > Back. size is the text size slider with an A at each end.
+	ButtonBar: func(width, flipped)
+	begin
+		local r := width - 26;
+		if flipped then
+			{top: {left: 28, right: 46}, menu: {left: 52, right: 94}, size: {left: 100, right: 162},
+				done: {left: 168, right: 204},
+				previous: {left: r - 84, right: r - 64}, next: {left: r - 60, right: r - 40},
+				back: {left: r - 34, right: r}}
+		else
+			{back: {left: 28, right: 62}, previous: {left: 68, right: 88}, next: {left: 92, right: 112},
+				done: {left: r - 176, right: r - 140}, size: {left: r - 134, right: r - 72},
+				menu: {left: r - 66, right: r - 24},
+				top: {left: r - 18, right: r}};
+	end,
 
 	// History: pages, newest last; the last is on screen. Each is {url, part, y, x}:
 	// the part at the top of the screen and how far down it (see Place).

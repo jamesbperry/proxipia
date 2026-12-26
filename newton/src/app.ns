@@ -51,6 +51,7 @@ newt.theForm := {
 	fPageWidth: 0,      // wider than the page view when a wide table is on screen
 	fAddress: "",       // what the address bar stands for: an address or search words
 	fShown: nil,        // the address bar's {secure, text}
+	fOpen: nil,         // set while the view is up, so that a turned screen does not start it over
 	fPagerShown: true,  // whether the < and > buttons are showing
 	fDoneShown: true,   // whether the Done button is showing
 	fHistory: nil,
@@ -83,6 +84,8 @@ newt.theForm := {
 		local b := GetAppParams();
 		self.viewBounds := {left: b.appAreaLeft, top: b.appAreaTop,
 			right: b.appAreaLeft + b.appAreaWidth, bottom: b.appAreaTop + b.appAreaHeight};
+		// SyncView sends this again when the screen turns (ReorientToScreen).
+		if fOpen then return nil;
 		// A new entry has no address and setUp nil: the first-run slip asks (OpenSetup).
 		self.fPrefs := GetAppPrefs(kPrefsSymbol,
 			{host: "", port: kDefaultPort, fontSize: 10, home: kDefaultHome, setUp: nil});
@@ -116,6 +119,8 @@ newt.theForm := {
 
 	ViewSetupDoneScript: func()
 	begin
+		if fOpen then return nil;
+		self.fOpen := true;
 		self:UpdatePager();
 		self:UpdateDone();
 		if not fPrefs.setUp then AddDeferredSend(self, 'OpenSetup, nil)
@@ -161,8 +166,52 @@ newt.theForm := {
 			self:Go(fPrefs.home);
 		end,
 
+	// A bar button's place for the screen as it is now (logic:ButtonBar).
+	BarBox: func(name)
+	begin
+		local b := GetAppParams();
+		local bar := logic:ButtonBar(b.appAreaWidth, b.buttonBarPosition = 'left);
+		local box := if name = 'sizeSmall or name = 'sizeLarge then bar.size else bar.(name);
+		// The text size control: a small A, the slider, a large A.
+		if name = 'size then {left: box.left + 9, top: -17, right: box.right - 12, bottom: -8}
+		else if name = 'sizeSmall then {left: box.left, top: -20, right: box.left + 8, bottom: -8}
+		else if name = 'sizeLarge then {left: box.right - 11, top: -22, right: box.right, bottom: -5}
+		else {left: box.left, top: -19, right: box.right, bottom: -6};
+	end,
+
+	// The screen was turned, or the system buttons changed sides.
+	ReorientToScreen: func()
+	begin
+		self:Run('Refit, []);
+		nil;
+	end,
+
+	Refit: func()
+	begin
+		// SyncView sends ViewSetupFormScript again, which takes the new bounds; each
+		// button asks BarBox again, and is shown.
+		self:SyncView();
+		foreach view in [backButton, previousButton, nextButton, doneButton, sizeSmall, sizeSlider, sizeLarge,
+			menuButton, topButton] do
+			view:SyncView();
+		if not fPagerShown then begin
+			previousButton:Hide();
+			nextButton:Hide();
+		end;
+		if not fDoneShown then doneButton:Hide();
+		// The page is as wide as the screen was: lay it out again.
+		if Length(fParts) > 0 then begin
+			local y := self:Origin();
+			self:Layout();
+			self:MoveTo(y);
+		end;
+		nil;
+	end,
+
 	ViewQuitScript: func()
 	begin
+		// The view frame outlives a close.
+		self.fOpen := nil;
 		self:CloseEndpoint();
 		self:CloseSlip();
 		if fLinkID and GlobalFnExists('InetReleaseLink) then
@@ -702,6 +751,21 @@ newt.theForm := {
 		nil;
 	end,
 
+	// The bar's slider: a text level, and the page laid out again.
+	SetTextLevel: func(level)
+	begin
+		level := logic:TextLevel(level, 0);
+		if level = logic:TextLevel(fPrefs.textLevel, 0) then return nil;
+		fPrefs.textLevel := level;
+		EntryChangeXmit(fPrefs, nil);
+		if Length(fParts) > 0 then begin
+			local y := self:Origin();
+			self:Layout();
+			self:MoveTo(y);
+		end;
+		nil;
+	end,
+
 	// < and > are for page mode only.
 	UpdatePager: func()
 	begin
@@ -885,7 +949,7 @@ newt.theForm := {
 	begin
 		local box := pageView:LocalBox();
 		local right := box.right - box.left - kPageMargin;
-		local size := fPrefs.fontSize;
+		local size := logic:TextLevel(fPrefs.textLevel, 0);
 		local kids := [];
 		local y := 2;
 		fPageWidth := box.right - box.left;
@@ -962,7 +1026,7 @@ newt.theForm := {
 			local bottom := rowTop + 12;
 			for i := 0 to Length(row) - 1 do begin
 				local next := if i = Length(row) - 1 then block.n else i + 1;
-				local kid := self:TextKid(row[i], edges[i] + 3, rowTop + 2, edges[next], size - 1);
+				local kid := self:TextKid(row[i], edges[i] + 3, rowTop + 2, edges[next], logic:TextLevel(size, -1));
 				kid.viewFormat := kCellFormat;
 				if kid.viewBounds.bottom > bottom then bottom := kid.viewBounds.bottom;
 				AddArraySlot(cells, kid);
@@ -1598,15 +1662,26 @@ backButton := {
 	_proto: protoTextButton,
 	text: "Back",
 	viewBounds: {left: 28, top: -19, right: 62, bottom: -6},
+	ViewSetupFormScript: func()
+	begin
+		inherited:?ViewSetupFormScript();
+		self.viewBounds := base:BarBox('back);
+	end,
 	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
 	buttonClickScript: func() base:Run('GoBack, []),
 };
 AddStepForm(newt.theForm, backButton);
+StepDeclare(newt.theForm, backButton, 'backButton);
 
 previousButton := {
 	_proto: protoTextButton,
 	text: "<",
 	viewBounds: {left: 68, top: -19, right: 88, bottom: -6},
+	ViewSetupFormScript: func()
+	begin
+		inherited:?ViewSetupFormScript();
+		self.viewBounds := base:BarBox('previous);
+	end,
 	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
 	buttonClickScript: func() base:Run('GoPart, [-1]),
 };
@@ -1617,6 +1692,11 @@ nextButton := {
 	_proto: protoTextButton,
 	text: ">",
 	viewBounds: {left: 92, top: -19, right: 112, bottom: -6},
+	ViewSetupFormScript: func()
+	begin
+		inherited:?ViewSetupFormScript();
+		self.viewBounds := base:BarBox('next);
+	end,
 	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
 	buttonClickScript: func() base:Run('GoPart, [1]),
 };
@@ -1627,17 +1707,71 @@ doneButton := {
 	_proto: protoTextButton,
 	text: "Done",
 	viewBounds: {left: 186, top: -19, right: 222, bottom: -6},
+	ViewSetupFormScript: func()
+	begin
+		inherited:?ViewSetupFormScript();
+		self.viewBounds := base:BarBox('done);
+	end,
 	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
 	buttonClickScript: func() base:Run('ToggleTidy, []),
 };
 AddStepForm(newt.theForm, doneButton);
 StepDeclare(newt.theForm, doneButton, 'doneButton);
 
+// Text size, smallest at the left: five stops (logic:TextSizes).
+sizeSlider := {
+	_proto: protoSlider,
+	viewBounds: {left: 166, top: -17, right: 222, bottom: -8},
+	viewJustify: vjParentLeftH + vjParentBottomV,
+	minValue: 0,
+	maxValue: 4,
+	ViewSetupFormScript: func()
+	begin
+		self.viewBounds := base:BarBox('size);
+		self.viewValue := base.logic:TextLevel(base.fPrefs.textLevel, 0) + 2;
+	end,
+	ChangedSlider: func() base:Run('SetTextLevel, [viewValue - 2]),
+};
+AddStepForm(newt.theForm, sizeSlider);
+StepDeclare(newt.theForm, sizeSlider, 'sizeSlider);
+
+// The slider's ends: an A at the smallest body size and one at the largest.
+sizeSmall := {
+	_proto: protoStaticText,
+	text: "A",
+	viewFont: 9218,     // simple font, 9 points
+	viewFormat: vfFillWhite,    // over the status bar's rule
+	viewBounds: {left: 160, top: -18, right: 168, bottom: -6},
+	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
+	ViewSetupFormScript: func()
+		self.viewBounds := base:BarBox('sizeSmall),
+};
+AddStepForm(newt.theForm, sizeSmall);
+StepDeclare(newt.theForm, sizeSmall, 'sizeSmall);
+
+sizeLarge := {
+	_proto: protoStaticText,
+	text: "A",
+	viewFont: 14338,    // simple font, 14 points
+	viewFormat: vfFillWhite,    // over the status bar's rule
+	viewBounds: {left: 211, top: -22, right: 222, bottom: -5},
+	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
+	ViewSetupFormScript: func()
+		self.viewBounds := base:BarBox('sizeLarge),
+};
+AddStepForm(newt.theForm, sizeLarge);
+StepDeclare(newt.theForm, sizeLarge, 'sizeLarge);
+
 // The items are made at each tap, so that their marks are current.
 menuButton := {
 	_proto: protoPopupButton,
 	text: "Menu",
 	viewBounds: {left: 228, top: -19, right: 270, bottom: -6},
+	ViewSetupFormScript: func()
+	begin
+		inherited:?ViewSetupFormScript();
+		self.viewBounds := base:BarBox('menu);
+	end,
 	viewJustify: vjParentLeftH + vjParentBottomV + vjCenterH + vjCenterV + oneLineOnly,
 	popup: [],
 	ButtonClickScript: func()
@@ -1652,6 +1786,7 @@ menuButton := {
 	end,
 };
 AddStepForm(newt.theForm, menuButton);
+StepDeclare(newt.theForm, menuButton, 'menuButton);
 
 // Newton's fonts have no arrows, so it is drawn.
 topButton := {
@@ -1659,6 +1794,11 @@ topButton := {
 	viewFlags: vVisible + vClickable,
 	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfRound(4),
 	viewBounds: {left: 276, top: -19, right: 294, bottom: -6},
+	ViewSetupFormScript: func()
+	begin
+		inherited:?ViewSetupFormScript();
+		self.viewBounds := base:BarBox('top);
+	end,
 	viewJustify: vjParentLeftH + vjParentBottomV,
 	ViewDrawScript: func()
 	begin
@@ -1677,6 +1817,7 @@ topButton := {
 	end,
 };
 AddStepForm(newt.theForm, topButton);
+StepDeclare(newt.theForm, topButton, 'topButton);
 
 // ---- The address editor
 

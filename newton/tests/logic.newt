@@ -25,20 +25,20 @@ local Check := func(name, got, want)
 
 try
 	// Fonts
-	call Check with ("plain body", L:FontFor(0, 0, 10), 2 + 10 * 1024);
-	call Check with ("bold body", L:FontFor(0, 1, 10), 2 + 10 * 1024 + 0x00100000);
-	call Check with ("bold italic", L:FontFor(0, 3, 9), 2 + 9 * 1024 + 0x00300000);
-	call Check with ("link is underlined", L:FontFor(0, 16, 10), 2 + 10 * 1024 + 0x00400000);
-	call Check with ("underlined link once", L:FontFor(0, 20, 10), 2 + 10 * 1024 + 0x00400000);
-	call Check with ("h1", L:FontFor(1, 0, 10), 2 + 18 * 1024 + 0x00100000);
-	call Check with ("h2 link", L:FontFor(2, 16, 10), 2 + 14 * 1024 + 0x00500000);
-	call Check with ("h3 already bold", L:FontFor(3, 1, 10), 2 + 12 * 1024 + 0x00100000);
-	call Check with ("matches simpleFont10", L:FontFor(0, 0, 10), 0x00002802);
+	call Check with ("plain body", L:FontFor(0, 0, 0), 2 + 10 * 1024);
+	call Check with ("bold body", L:FontFor(0, 1, 0), 2 + 10 * 1024 + 0x00100000);
+	call Check with ("bold italic", L:FontFor(0, 3, -1), 2 + 9 * 1024 + 0x00300000);
+	call Check with ("link is underlined", L:FontFor(0, 16, 0), 2 + 10 * 1024 + 0x00400000);
+	call Check with ("underlined link once", L:FontFor(0, 20, 0), 2 + 10 * 1024 + 0x00400000);
+	call Check with ("h1", L:FontFor(1, 0, 0), 2 + 18 * 1024 + 0x00100000);
+	call Check with ("h2 link", L:FontFor(2, 16, 0), 2 + 14 * 1024 + 0x00500000);
+	call Check with ("h3 already bold", L:FontFor(3, 1, 0), 2 + 12 * 1024 + 0x00100000);
+	call Check with ("matches simpleFont10", L:FontFor(0, 0, 0), 0x00002802);
 
 	// Styles
-	call Check with ("serif body is fancyFont10", L:FontIn({k: 0, f: 1}, 0, 10), 0x00002801);
-	call Check with ("plain block keeps the simple font", L:FontIn({k: 2}, 0, 10), 2 + 14 * 1024 + 0x00100000);
-	call Check with ("serif styles", L:StylesFor({k: 0, f: 1, t: "abc", s: [3, 1]}, 10), [3, 1 + 10 * 1024 + 0x00100000]);
+	call Check with ("serif body is fancyFont10", L:FontIn({k: 0, f: 1}, 0, 0), 0x00002801);
+	call Check with ("plain block keeps the simple font", L:FontIn({k: 2}, 0, 0), 2 + 14 * 1024 + 0x00100000);
+	call Check with ("serif styles", L:StylesFor({k: 0, f: 1, t: "abc", s: [3, 1]}, 0), [3, 1 + 10 * 1024 + 0x00100000]);
 	call Check with ("centred", L:LeftFor({a: 1}, 4, 316, 232), 44);
 	call Check with ("not centred", L:LeftFor({}, 4, 316, 232), 4);
 	call Check with ("too wide to centre", L:LeftFor({a: 1}, 4, 316, 400), 4);
@@ -48,8 +48,8 @@ try
 	call Check with ("link in text, tap beside it", L:LinkFor({t: "See here now", l: [4, 8, 1]}, 10), nil);
 	call Check with ("two links, tap between", L:LinkFor({t: "a b c", l: [0, 1, 0, 4, 5, 1]}, 2), nil);
 	call Check with ("no links", L:LinkFor({t: "plain"}, 2), nil);
-	call Check with ("no styles", L:StylesFor({k: 0, t: "abc"}, 10), nil);
-	call Check with ("styles", L:StylesFor({k: 0, t: "abcdef", s: [4, 0, 2, 1]}, 10),
+	call Check with ("no styles", L:StylesFor({k: 0, t: "abc"}, 0), nil);
+	call Check with ("styles", L:StylesFor({k: 0, t: "abcdef", s: [4, 0, 2, 1]}, 0),
 		[4, 0x00002802, 2, 0x00102802]);
 
 	// Links
@@ -158,6 +158,14 @@ try
 	call Check with ("port empty", L:HostPortOk("10.0.0.5", ""), nil);
 	call Check with ("port too high", L:HostPortOk("10.0.0.5", "40000"), nil);
 	call Check with ("port zero", L:HostPortOk("10.0.0.5", "0"), nil);
+	call Check with ("bar portrait back", L:ButtonBar(320, nil).back.left, 28);
+	call Check with ("bar portrait menu", L:ButtonBar(320, nil).menu.left, 228);
+	call Check with ("bar portrait top ends", L:ButtonBar(320, nil).top.right, 294);
+	call Check with ("bar landscape top ends", L:ButtonBar(434, nil).top.right, 408);
+	call Check with ("bar landscape done", L:ButtonBar(434, nil).done.left, 232);
+	call Check with ("bar flipped top", L:ButtonBar(434, true).top.left, 28);
+	call Check with ("bar flipped back ends", L:ButtonBar(434, true).back.right, 408);
+	call Check with ("bar flipped pager", L:ButtonBar(434, true).previous.right < L:ButtonBar(434, true).next.left, true);
 	call Check with ("menu length", Length(L:MenuItems(nil, nil)), 5);
 	call Check with ("menu plain item", L:MenuItems(nil, true)[0], "Clean up");
 	call Check with ("menu marked item", L:MenuItems(nil, true)[1].item, "Drag to scroll");
@@ -168,6 +176,17 @@ try
 	call Check with ("menu action separator", L:MenuAction(2), nil);
 	call Check with ("menu action settings", L:MenuAction(3), 'OpenPrefs);
 	call Check with ("menu action log", L:MenuAction(4), 'OpenLog);
+	call Check with ("bar slider beside menu", L:ButtonBar(320, nil).size.right < L:ButtonBar(320, nil).menu.left, true);
+	call Check with ("bar done clears the pager", L:ButtonBar(320, nil).done.left > L:ButtonBar(320, nil).next.right, true);
+	call Check with ("bar flipped slider", L:ButtonBar(434, true).size.left > L:ButtonBar(434, true).menu.right, true);
+	call Check with ("large body", L:FontFor(0, 0, 1), 2 + 12 * 1024);
+	call Check with ("largest body", L:FontFor(0, 0, 2), 2 + 14 * 1024);
+	call Check with ("headings stop at 18", L:TextSizes(2)[1], 18);
+	call Check with ("smallest h1", L:FontFor(1, 0, -2), 2 + 12 * 1024 + 0x00100000);
+	call Check with ("level up", L:TextLevel(1, 1), 2);
+	call Check with ("level stops", L:TextLevel(2, 1), 2);
+	call Check with ("level stops below", L:TextLevel(-2, -1), -2);
+	call Check with ("level from nothing", L:TextLevel(nil, -1), -1);
 	call Check with ("sha1 empty", L:HexOf(L:Sha1([])), "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709");
 	call Check with ("sha1 abc", L:HexOf(L:Sha1(L:PlainBytes("abc"))), "A9993E364706816ABA3E25717850C26C9CD0D89D");
 	call Check with ("sha1 two blocks", L:HexOf(L:Sha1(L:PlainBytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))), "84983E441C3BD26EBAAE4AA1F95129E5E54670F1");

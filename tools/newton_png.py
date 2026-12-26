@@ -4,6 +4,8 @@
   newton_png.py crop IN X Y W H OUT      cut a rectangle out
   newton_png.py match IN REF X Y         exit 0 if REF is what IN shows at X,Y
   newton_png.py same A B X Y W H         exit 0 if A and B agree in that rectangle
+  newton_png.py find IN REF              print X Y of the first place IN shows REF, or exit 1
+  newton_png.py size IN                  print its width and height
   newton_png.py double IN OUT [N]        each pixel N times as large (default 2), kept sharp
   newton_png.py sheet OUT IN...          the pictures side by side, to look at several at once
 
@@ -81,6 +83,20 @@ def main(a):
     elif cmd == "same" and len(a) == 8:
         box = list(map(int, a[4:8]))
         sys.exit(0 if crop(read(a[2])[2], *box) == crop(read(a[3])[2], *box) else 1)
+    elif cmd == "find" and len(a) == 4:
+        W, H, rows = read(a[2])
+        w, h, ref = read(a[3])
+        for y in range(H - h + 1):
+            x = rows[y].find(ref[0])
+            while x >= 0:
+                if all(rows[y + i][x:x + w] == ref[i] for i in range(1, h)):
+                    print(x, y)
+                    sys.exit(0)
+                x = rows[y].find(ref[0], x + 1)
+        sys.exit(1)
+    elif cmd == "size" and len(a) == 3:
+        w, h, _ = read(a[2])
+        print(w, h)
     elif cmd == "double" and len(a) in (4, 5):
         n = int(a[4]) if len(a) == 5 else 2
         _, _, rows = read(a[2])

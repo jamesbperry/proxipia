@@ -10,7 +10,10 @@
 #   bin/newton open              open Proxipia and bring its connection up (taps Connect)
 #   bin/newton close | reopen    close Proxipia; close and open it again
 #   bin/newton go URL            load a page and wait for it; fails if the app did not take it
-#   bin/newton shot FILE.png     save the 320 x 480 screen, in its 16 grays
+#   bin/newton shot FILE.png     save the screen (320 x 480, or 480 x 320 turned), in its 16 grays
+#   bin/newton rotate landscape | portrait    turn the screen, by Extras > Rotate
+#   bin/newton buttons left | right           in landscape, the side the system buttons are on
+#   bin/newton screen            print the screen's size and where the system buttons are
 #   bin/newton tap X Y [MS]      pen down at a point for MS milliseconds (default 120)
 #   bin/newton drag X1 Y1 X2 Y2 [MS]
 #   bin/newton key CODE          press one key (Newton key code)
@@ -23,7 +26,7 @@
 #   bin/newton netcard           put the Ethernet card in its slot, or take it out
 #   bin/newton reset             stop, and start again from a fresh copy of the flash memory
 #
-# Coordinates are Newton pixels from the top left of the screen. tools/einstein-headless.md
+# Coordinates are Newton pixels from the top left of the screen as it is turned. tools/einstein-headless.md
 # says how the emulator is built and what this needs; newton/test-emulator.sh checks that
 # opening the app and loading a page still work.
 set -euo pipefail
@@ -67,23 +70,81 @@ settle() {
     return 1
 }
 
-# Is this reference picture on the screen at X,Y right now?
+# Is this reference picture on the screen right now? Sets at_x and at_y to where: slips
+# sit in different places when the screen is turned.
 shows() {
     send "screenshot $look"
     # NEWTON_TRACE=FOLDER keeps every screen looked at, in order, for when this goes wrong.
     if [ -n "${NEWTON_TRACE:-}" ]; then cp "$look" "$NEWTON_TRACE/$(date +%s)-$RANDOM-$1"; fi
-    "$png" match "$look" "$ref/$1" "$2" "$3"
+    local at; at=$("$png" find "$look" "$ref/$1") || return 1
+    at_x=${at% *}; at_y=${at#* }
+}
+
+# Tap at a distance from where shows last found its picture.
+tap_from() { send "tap $((at_x + $1)) $((at_y + $2))"; }
+
+# The screen's size (screen_w, screen_h) and, in landscape, the system buttons' side.
+screen() {
+    send "screenshot $look"
+    local size; size=$("$png" size "$look")
+    screen_w=${size% *}; screen_h=${size#* }
+    if [ "$screen_w" -lt "$screen_h" ]; then turned=portrait; side=bottom
+    elif "$png" match "$look" "$ref/extras-left.png" 0 30; then turned=landscape; side=left
+    else turned=landscape; side=right; fi
+}
+
+tap_extras() {
+    screen
+    case "$side" in bottom) send "tap 20 455" ;; left) send "tap 22 25" ;; right) send "tap 458 25" ;; esac
+    sleep 2
+}
+
+# Pick from Extras > Rotate, at a distance from the Rotate button, and wait for the turn.
+rotate_pick() {
+    local opened=0
+    if ! shows rotate-button.png; then
+        tap_extras; opened=1
+        shows rotate-button.png || { echo "Extras did not show its Rotate button." >&2; exit 1; }
+    fi
+    tap_from 20 5; sleep 1.5
+    tap_from "$1" "$2"; sleep 4
+    settle 20 || true
+    # Extras is put away again only if it was this that opened it.
+    if [ $opened = 1 ] && shows rotate-button.png; then tap_extras; fi
+    screen
+}
+
+rotate() {
+    screen
+    case "$1" in landscape|portrait) ;; *) echo "bin/newton rotate landscape | portrait" >&2; exit 1 ;; esac
+    if [ "$turned" != "$1" ]; then
+        # The menu turns from where the screen is now: Right from portrait, Left to go back.
+        if [ "$1" = landscape ]; then rotate_pick 85 -47; else rotate_pick 85 -67; fi
+        [ "$turned" = "$1" ] || { echo "The screen did not turn to $1." >&2; exit 1; }
+    fi
+    echo "$screen_w x $screen_h, $turned, system buttons $side"
+}
+
+buttons() {
+    screen
+    case "$1" in left|right) ;; *) echo "bin/newton buttons left | right" >&2; exit 1 ;; esac
+    [ "$turned" = landscape ] || { echo "Only in landscape: bin/newton rotate landscape" >&2; exit 1; }
+    if [ "$side" != "$1" ]; then
+        rotate_pick 95 1
+        [ "$side" = "$1" ] || { echo "The system buttons did not move to the $1." >&2; exit 1; }
+    fi
+    echo "$screen_w x $screen_h, $turned, system buttons $side"
 }
 
 # The Ethernet card's own slip, which comes up when the card goes in: close it.
 close_card_slip() {
-    if shows card-slip-title.png 105 73 && ! shows connect-slip.png 80 195; then
-        send "tap 247 177"; sleep 1
+    if ! shows connect-slip.png && shows card-slip-title.png; then
+        tap_from 142 104; sleep 1
     fi
 }
 
 # The app's own alert ("Not connected.", a network error): true if one is up.
-alert_up() { shows alert-title.png 70 154; }
+alert_up() { shows alert-title.png; }
 
 # Put away a Connect slip or an alert left on screen, so that neither outlives the app:
 # a slip left up when the app closes answers "Not connected." into the next opening.
@@ -92,19 +153,19 @@ clear_slips() {
     while alert_up && [ $n -lt 3 ]; do
         n=$((n + 1)); cp "$look" "$data/dismissed-alert-$n.png"
         echo "Note: put away an alert that was on screen (kept as $data/dismissed-alert-$n.png)." >&2
-        send "tap 246 275"; sleep 1
-        if [ $n = 1 ] && shows connect-slip.png 80 195; then
+        tap_from 176 121; sleep 1
+        if [ $n = 1 ] && shows connect-slip.png; then
             echo "Note: put away a Connect slip that was waiting." >&2
-            send "tap 257 279"; sleep 2
+            tap_from 177 84; sleep 2
         fi
     done
-    if [ $n = 0 ] && shows connect-slip.png 80 195; then
+    if [ $n = 0 ] && shows connect-slip.png; then
         echo "Note: put away a Connect slip that was waiting." >&2
-        send "tap 257 279"; sleep 2
+        tap_from 177 84; sleep 2
         if alert_up; then
             cp "$look" "$data/dismissed-alert-1.png"
             echo "Note: put away the alert that followed (kept as $data/dismissed-alert-1.png)." >&2
-            send "tap 246 275"; sleep 1
+            tap_from 176 121; sleep 1
         fi
     fi
 }
@@ -135,13 +196,13 @@ open_app() {
     # The slip is known by the words on it, not by its button, which changes while tapped.
     local i=0 seen=0
     while [ $i -lt 30 ]; do
-        if shows connect-slip.png 80 195; then seen=1; break; fi
+        if shows connect-slip.png; then seen=1; break; fi
         sleep 0.3; i=$((i + 1))
     done
     if [ $seen = 1 ]; then
-        send "tap 217 279"
+        tap_from 137 84
         i=0
-        while shows connect-slip.png 80 195; do
+        while shows connect-slip.png; do
             i=$((i + 1)); [ $i -gt 60 ] && { echo "The Connect slip did not go away." >&2; exit 1; }
             sleep 0.5
         done
@@ -161,11 +222,12 @@ open_app() {
 go() {
     case "$1" in *'"'*) echo "An address with a double quote in it cannot be sent." >&2; exit 1 ;; esac
     local before="$data/.go-before.png" i=0
+    screen
     send "screenshot $before"
     send "ns GetRoot().|Proxipia:TRH|:Go(\"$1\")"
     while :; do
         send "screenshot $look"
-        "$png" same "$before" "$look" 0 18 320 34 || break
+        "$png" same "$before" "$look" 0 18 "$screen_w" 34 || break
         i=$((i + 1))
         if [ $i -gt 40 ]; then
             echo "The app did not take the address: is it open (bin/newton open), or stuck loading (bin/newton reopen)?" >&2
@@ -235,6 +297,9 @@ case "$cmd" in
     key) send "key $*" ;;
     type) type_text "${1:?bin/newton type TEXT}" ;;
     netcard) send netcard ;;
+    rotate) rotate "${1:-}" ;;
+    buttons) buttons "${1:-}" ;;
+    screen) screen; echo "$screen_w x $screen_h, $turned, system buttons $side" ;;
     ns) send "ns $(printf '%s' "$*" | tr '\n' ' ')" ;;
     install) send "install $(abspath "${1:?bin/newton install FILE.pkg}")"; sleep 3 ;;
     wait) settle "${1:-30}" ;;
@@ -254,5 +319,5 @@ case "$cmd" in
         sleep 4
         open_app
         echo "Installed and opened." ;;
-    *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
