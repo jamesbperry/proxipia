@@ -13,14 +13,14 @@ class NewtonBlock(val kind: Int) {
     val links = ArrayList<IntArray>()
     var src: String? = null
 
-    // Set in the serif face, and centred on the page: for pages laid out by a site script.
+    // Serif face, and centred: for pages laid out by a site script.
     var serif = false
     var center = false
     var width = 0
     var height = 0
 
-    // For a table: its rows of cells, how many columns it has, each column's share of the
-    // width in thousandths, and whether it carries on from the table block before it.
+    // Table: rows of cells, column count, each column's share of the width in thousandths,
+    // and whether it carries on from the table block before it.
     var rows: List<List<NewtonBlock>>? = null
     var columns = 0
     var widths: List<Int> = emptyList()
@@ -59,11 +59,9 @@ class NewtonPage(val title: String, val url: String, val edit: Boolean, val bloc
         return frame(p, parts[p - 1])
     }
 
-    // The opening of the page, for the app to show while the rest is on its way: everything
-    // up to and including the first photograph, when one comes early. It goes out as part 0;
-    // part 1 then repeats it and carries on. Null when no photograph comes early, or when
-    // the first part has little more than that to send. A nameplate or other strip of a
-    // picture on the way there is included but is not what the opening waits for.
+    // The page's opening, sent as part 0 while the rest is on its way: everything up to and
+    // including the first photograph, when one comes early. Part 1 repeats it and carries
+    // on. Null when no photograph comes early or the first part has little more to send.
     fun leadFrame(): Map<String, Any?>? {
         val first = parts[0]
         val at = first.indexOfFirst { it.kind == IMAGE && it.src != null && it.width >= LEAD_PICTURE && it.height >= LEAD_PICTURE }
@@ -140,7 +138,7 @@ class NewtonPage(val title: String, val url: String, val edit: Boolean, val bloc
 
         fun from(title: String, url: String, simplifiedHtml: String, edit: Boolean = false, maxImageWidth: Int = 300): NewtonPage {
             val site = RuleStore.siteOf(RuleStore.hostOf(url))
-            val builder = Builder(maxImageWidth, url.substringBefore('#'), if (edit) site to url else null)
+            val builder = Builder(maxImageWidth, ProxyPath.withoutAnchor(url), if (edit) site to url else null)
             builder.walkAll(Jsoup.parseBodyFragment(simplifiedHtml).body(), 0, -1)
             builder.flush()
             if (builder.blocks.isEmpty()) builder.blocks += NewtonBlock(PARA).apply { text.append("(This page has no text.)"); runs += intArrayOf(text.length, ITALIC) }
@@ -238,7 +236,7 @@ class NewtonPage(val title: String, val url: String, val edit: Boolean, val bloc
             if (node !is Element) return
             val isSerif = node.hasAttr("data-serif")
             val isCenter = node.hasAttr("data-center") || node.attr("align").equals("center", ignoreCase = true)
-            // Links that are not underlined, as in a headline; they can still be tapped.
+            // Not underlined, as in a headline; still tappable.
             val isPlain = node.hasAttr("data-plain-links")
             if (isPlain) plainLinks++
             try {
@@ -399,7 +397,7 @@ class NewtonPage(val title: String, val url: String, val edit: Boolean, val bloc
                 fun enc(s: String) = URLEncoder.encode(s, Charsets.UTF_8)
                 return href("${HIDE_PREFIX}site=${enc(site)}&rule=${enc(a.attr("data-rule"))}&back=${enc(back)}")
             }
-            val target = a.attr("href").substringBefore('#')
+            val target = ProxyPath.withoutAnchor(a.attr("href"))
             return if (target != pageUrl && ProxyPath.fromTargetUrl(target) != null) href(target) else outer
         }
 

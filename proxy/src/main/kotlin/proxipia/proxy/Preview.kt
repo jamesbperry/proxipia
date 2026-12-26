@@ -8,9 +8,8 @@ import java.awt.font.TextAttribute
 import java.awt.image.BufferedImage
 import java.text.AttributedString
 
-// Draws a Newton page roughly as the app lays it out, for working on site scripts without
-// a Newton: the same widths, type sizes and picture treatment, in a Mac font. It is a
-// likeness, not the app: line breaks and heights differ a little.
+// A likeness of the app's layout in a Mac font, for working on site scripts without a
+// Newton. Not the app: line breaks and heights differ a little.
 object Preview {
     const val SCREEN = 320
     private const val MARGIN = 4

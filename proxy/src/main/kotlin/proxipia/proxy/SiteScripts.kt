@@ -3,21 +3,19 @@ package proxipia.proxy
 import java.io.File
 
 // A site script lays one kind of page out for the Newton by hand, in place of the general
-// extraction: the front page of a newspaper, say. Each is a .js file in the sites folder:
+// extraction. Each is a .js file in the sites folder:
 //
 //   // @match ^https://www\.example\.com/$
 //   (h) => { ...; return { title: "...", html: "<h1>...</h1><p>...</p>" }; }
 //
-// A @match line is a regular expression for the page's address, after redirects; a file may
-// have several. The function runs in the page and returns the same plain HTML the general
-// extraction makes (h1 to h3, p, ul/li, a, img, hr, b, i), or null to leave the page to it.
-// Three more kinds of line say what the script is for, and are checked:
-//   // @sample URL   a page it lays out that is always there (a front page): bin/site-check
-//                    reads each one and says what came of it
+// The function runs in the page and returns plain HTML (h1 to h3, p, ul/li, a, img, hr, b,
+// i), or null to leave the page to the general extraction. h: SITE_HELPERS in Renderer.kt.
+//   // @match REGEX  the page's address, after redirects; a file may have several
+//   // @sample URL   a page it lays out that is always there (a front page): read by
+//                    bin/site-check
 //   // @takes URL    an address it must take (an article, which will not last)
 //   // @leaves URL   an address no script may take
-// h has helpers: see SITE_HELPERS in Renderer.kt. Files are read afresh for every page, so
-// a script can be changed while the proxy runs.
+// The last three kinds are checked. Files are read afresh for every page.
 class SiteScripts(private val dir: File) {
     class Script(val name: String, val source: String)
 
@@ -30,12 +28,12 @@ class SiteScripts(private val dir: File) {
         return null
     }
 
-    // Every script file's name and source, in the order they are tried.
+    // In the order they are tried.
     fun all(): List<Script> = (dir.listFiles { f -> f.isFile && f.name.endsWith(".js") }?.sortedBy { it.name } ?: emptyList())
         .map { Script(it.name, it.readText()) }
 
     companion object {
-        // The addresses on a script's lines of one kind: "sample", "takes" or "leaves".
+        // kind: "sample", "takes" or "leaves".
         fun named(source: String, kind: String): List<String> =
             Regex("^\\s*//\\s*@$kind\\s+(\\S+)\\s*$", RegexOption.MULTILINE).findAll(source).map { it.groupValues[1] }.toList()
 

@@ -27,7 +27,6 @@ import java.time.Duration
 import java.util.Collections
 import kotlin.system.exitProcess
 
-// Whether a connection from this address may use the proxy.
 fun Config.allows(address: String?): Boolean {
     if (clients.isEmpty() || address == null) return clients.isEmpty()
     val plain = address.removePrefix("/").removePrefix("::ffff:")
@@ -40,8 +39,7 @@ data class Config(
     val viewportWidth: Int = 480,
     val maxImageWidth: Int = 300,
     val newtonPort: Int = 8081,
-    // "edge" or "chrome": the installed browser, with a profile of its own, that every
-    // page is read through (see bin/browser).
+    // "edge" or "chrome": the installed browser every page is read through (see bin/browser).
     val browser: String = "edge",
     val attachUrl: String = "http://127.0.0.1:9222",
     // Addresses that may use the proxy besides this Mac itself; empty lets anyone in.
@@ -50,7 +48,7 @@ data class Config(
     val keyFile: String = System.getProperty("user.home") + "/.proxipia/key",
     val newKey: Boolean = false,
     val noKey: Boolean = false,
-    // Site scripts: pages laid out by hand for the Newton (SiteScripts.kt).
+    // Pages laid out by hand for the Newton (SiteScripts.kt).
     val sitesDir: java.io.File = java.io.File("sites"),
     val rulesFile: String = System.getProperty("user.home") + "/.proxipia/rules.txt",
 ) {
@@ -90,7 +88,7 @@ data class Config(
                     "--no-key" -> c = c.copy(noKey = true)
                     "--key-file" -> c = c.copy(keyFile = value())
                     "--rules" -> c = c.copy(rulesFile = value())
-                    // For building the Newton app: writes the mascot as NewtonScript and stops.
+                    // For building the Newton app.
                     "--write-mascot" -> { java.io.File(value()).writeText(Mascot.newtonScript()); exitProcess(0) }
                     "-h", "--help" -> { println(USAGE); exitProcess(0) }
                     else -> fail("unknown option ${args[i]}")
@@ -177,10 +175,9 @@ fun Application.proxipia(config: Config, renderer: Renderer, images: ImageServic
     }
 
     routing {
-        // For working on site scripts, from this Mac only: reads a page and writes into the
-        // folder given a picture of it as the browser drew it (real.png), the plain HTML made
-        // from it (page.html) and a likeness of the Newton's screen (newton-1.png, ...).
-        // general=1 leaves site scripts out, to compare.
+        // For working on site scripts, from this Mac only. Writes into the folder given: real.png
+        // (the page as the browser drew it), page.html and newton-1.png, ... (a likeness of the
+        // Newton's screen). general=1 leaves site scripts out.
         get("/_dev/snap") {
             val from = runCatching { java.net.InetAddress.getByName(call.request.local.remoteAddress) }.getOrNull()
             val target = call.request.queryParameters["u"].orEmpty()
@@ -190,13 +187,12 @@ fun Application.proxipia(config: Config, renderer: Renderer, images: ImageServic
                 return@get
             }
             val q = call.request.queryParameters
-            // script= is a script file to use for this page whatever its @match lines say;
-            // quick=1 leaves out the pictures of the page, which take most of the time.
+            // script= is a script file to use whatever its @match lines say; quick=1 leaves out
+            // the pictures of the page, which take most of the time.
             val quick = q["quick"] == "1"
             val given = q["script"]?.let { java.io.File(it) }?.takeIf { it.isFile }?.let { SiteScripts.Script(it.name, it.readText()) }
             val started = System.currentTimeMillis()
-            // The user's clean-up rules apply as they do for a reader, with any given as
-            // rule= to try one before it is saved.
+            // The user's clean-up rules apply; rule= tries one before it is saved.
             val tried = q.getAll("rule").orEmpty().mapNotNull { Rule.parse("*##$it") }
             val active = rules.forHost(RuleStore.hostOf(target)) + tried
             val rendered = renderer.render(
@@ -318,8 +314,7 @@ fun Application.proxipia(config: Config, renderer: Renderer, images: ImageServic
 
 fun main(args: Array<String>) {
     val config = Config.parse(args)
-    // Every page is read through an installed browser; bin/browser starts it, out of
-    // sight, if it is not running.
+    // bin/browser starts the installed browser, out of sight, if it is not running.
     val renderer = Renderer(
         config.viewportWidth,
         attachUrl = config.attachUrl,

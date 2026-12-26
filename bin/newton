@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+# Drive a Newton that runs out of sight, in the headless build of the Einstein emulator:
+# start it, install a package, tap and drag the pen, run NewtonScript, save the screen.
+# It is a Newton of its own (its own flash memory), apart from the Einstein window.
+#
+#   bin/newton start             boot it (does nothing if it is running)
+#   bin/newton stop              shut it down
+#   bin/newton status
+#   bin/newton app               build Proxipia, replace the installed copy, open it
+#   bin/newton open              open Proxipia and bring its connection up (taps Connect)
+#   bin/newton close | reopen    close Proxipia; close and open it again
+#   bin/newton go URL            load a page and wait for it; fails if the app did not take it
+#   bin/newton shot FILE.png     save the 320 x 480 screen, in its 16 grays
+#   bin/newton tap X Y [MS]      pen down at a point for MS milliseconds (default 120)
+#   bin/newton drag X1 Y1 X2 Y2 [MS]
+#   bin/newton key CODE          press one key (Newton key code)
+#   bin/newton type TEXT         press the keys for a text, Shift included
+#   bin/newton ns 'CODE'         compile and run NewtonScript on the Newton
+#   bin/newton install FILE.pkg
+#   bin/newton wait [SECONDS]    wait until the screen has stopped changing (default: up to 30)
+#   bin/newton sheet OUT.png FILE.png...   several screens side by side, to look at at once
+#   bin/newton double IN.png OUT.png [N]   a screen at N times the size (default 2), kept sharp
+#   bin/newton netcard           put the Ethernet card in its slot, or take it out
+#   bin/newton reset             stop, and start again from a fresh copy of the flash memory
+#
+# Coordinates are Newton pixels from the top left of the screen. tools/einstein-headless.md
+# says how the emulator is built and what this needs; newton/test-emulator.sh checks that
+# opening the app and loading a page still work.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$here/.."
+einstein="${EINSTEIN_HEADLESS:-$HOME/src/Einstein/build/headless/Einstein}"
+data="${NEWTON_HOME:-$HOME/.proxipia/einstein}"
+rom="${NEWTON_ROM:-$HOME/Newton/Einstein/717006}"
+seed="${NEWTON_FLASH_SEED:-$HOME/Library/Preferences/robowerk.com/einstein/internal.flash}"
+cmds="$data/cmds"; out="$data/out.log"; pidfile="$data/pid"
+png="$here/../tools/newton_png.py"; ref="$here/../tools/newton-ref"; look="$data/.look.png"
+
+running() { [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; }
+
+# Send one command line and wait for the emulator to answer it.
+send() {
+    running || { echo "The headless Newton is not running: bin/newton start" >&2; exit 1; }
+    local before; before=$(grep -c -E '(ok|error) ' "$out" || true)
+    printf '%s\n' "$1" >> "$cmds"
+    local i=0
+    while [ "$(grep -c -E '(ok|error) ' "$out" || true)" = "$before" ]; do
+        i=$((i + 1)); [ $i -gt 300 ] && { echo "No answer to: $1" >&2; exit 1; }
+        sleep 0.1
+    done
+    if grep -E '(ok|error) ' "$out" | tail -1 | grep -q error; then
+        echo "Failed: $1" >&2; exit 1
+    fi
+}
+
+abspath() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
+
+# Wait until two screens a moment apart are the same.
+settle() {
+    local limit="${1:-30}" a="$data/.settle-a.png" last="" now="" t=0
+    while [ "$t" -lt $((limit * 2)) ]; do
+        send "screenshot $a"
+        now=$(md5 -q "$a")
+        [ "$now" = "$last" ] && return 0
+        last="$now"; sleep 0.5; t=$((t + 1))
+    done
+    return 1
+}
+
+# Is this reference picture on the screen at X,Y right now?
+shows() {
+    send "screenshot $look"
+    # NEWTON_TRACE=FOLDER keeps every screen looked at, in order, for when this goes wrong.
+    if [ -n "${NEWTON_TRACE:-}" ]; then cp "$look" "$NEWTON_TRACE/$(date +%s)-$RANDOM-$1"; fi
+    "$png" match "$look" "$ref/$1" "$2" "$3"
+}
+
+# The Ethernet card's own slip, which comes up when the card goes in: close it.
+close_card_slip() {
+    if shows card-slip-title.png 105 73 && ! shows connect-slip.png 80 195; then
+        send "tap 247 177"; sleep 1
+    fi
+}
+
+# The app's own alert ("Not connected.", a network error): true if one is up.
+alert_up() { shows alert-title.png 70 154; }
+
+# Put away a Connect slip or an alert left on screen, so that neither outlives the app:
+# a slip left up when the app closes answers "Not connected." into the next opening.
+clear_slips() {
+    local n=0
+    while alert_up && [ $n -lt 3 ]; do
+        n=$((n + 1)); cp "$look" "$data/dismissed-alert-$n.png"
+        echo "Note: put away an alert that was on screen (kept as $data/dismissed-alert-$n.png)." >&2
+        send "tap 246 275"; sleep 1
+        if [ $n = 1 ] && shows connect-slip.png 80 195; then
+            echo "Note: put away a Connect slip that was waiting." >&2
+            send "tap 257 279"; sleep 2
+        fi
+    done
+    if [ $n = 0 ] && shows connect-slip.png 80 195; then
+        echo "Note: put away a Connect slip that was waiting." >&2
+        send "tap 257 279"; sleep 2
+        if alert_up; then
+            cp "$look" "$data/dismissed-alert-1.png"
+            echo "Note: put away the alert that followed (kept as $data/dismissed-alert-1.png)." >&2
+            send "tap 246 275"; sleep 1
+        fi
+    fi
+}
+
+# Type text as key presses, as on a keyboard plugged into the Newton: the US layout, with
+# Shift (key 56) held down for capitals and the characters above the digits.
+type_text() {
+    local codes line
+    codes="$("$here/../tools/newton_keys.py" "$1")" || exit 1
+    while read -r line; do
+        set -- $line
+        if [ "$2" = 1 ]; then send "keydown 56"; send "key $1"; send "keyup 56"; else send "key $1"; fi
+    done <<< "$codes"
+}
+
+close_app() {
+    clear_slips
+    send 'ns if GetRoot().|Proxipia:TRH| then GetRoot().|Proxipia:TRH|:Close()'
+    sleep 2
+}
+
+# Open Proxipia. It asks Newton Internet Enabler for a connection every time it opens (it
+# gives the connection back when it closes), and the Enabler's slip waits for a tap on
+# Connect: without that tap nothing loads, and every later command lands on the slip.
+open_app() {
+    clear_slips
+    send 'ns GetRoot().|Proxipia:TRH|:Open()'
+    # The slip is known by the words on it, not by its button, which changes while tapped.
+    local i=0 seen=0
+    while [ $i -lt 30 ]; do
+        if shows connect-slip.png 80 195; then seen=1; break; fi
+        sleep 0.3; i=$((i + 1))
+    done
+    if [ $seen = 1 ]; then
+        send "tap 217 279"
+        i=0
+        while shows connect-slip.png 80 195; do
+            i=$((i + 1)); [ $i -gt 60 ] && { echo "The Connect slip did not go away." >&2; exit 1; }
+            sleep 0.5
+        done
+    fi
+    close_card_slip
+    # The home page, if Prefs names one, starts loading now.
+    sleep 3
+    settle 60 || true
+    if alert_up; then
+        cp "$look" "$data/alert.png"
+        echo "The app opened with an alert on screen: see $data/alert.png" >&2; exit 1
+    fi
+}
+
+# Load a page. The app ignores an address while it is still loading something, and says
+# nothing: so watch the address bar and the status line under it for a change.
+go() {
+    case "$1" in *'"'*) echo "An address with a double quote in it cannot be sent." >&2; exit 1 ;; esac
+    local before="$data/.go-before.png" i=0
+    send "screenshot $before"
+    send "ns GetRoot().|Proxipia:TRH|:Go(\"$1\")"
+    while :; do
+        send "screenshot $look"
+        "$png" same "$before" "$look" 0 18 320 34 || break
+        i=$((i + 1))
+        if [ $i -gt 40 ]; then
+            echo "The app did not take the address: is it open (bin/newton open), or stuck loading (bin/newton reopen)?" >&2
+            exit 1
+        fi
+        sleep 0.2
+    done
+    sleep 3
+    settle "${2:-90}" || { echo "The page was still changing after ${2:-90} seconds." >&2; exit 1; }
+    if alert_up; then
+        cp "$look" "$data/alert.png"
+        echo "The app answered with an alert, not the page: see $data/alert.png" >&2; exit 1
+    fi
+}
+
+start() {
+    if running; then echo "Already running (pid $(cat "$pidfile"))."; return 0; fi
+    [ -x "$einstein" ] || { echo "No headless Einstein at $einstein (see tools/einstein-headless.md)." >&2; exit 1; }
+    [ -f "$rom" ] || { echo "No ROM image at $rom (set NEWTON_ROM)." >&2; exit 1; }
+    mkdir -p "$data"
+    ln -sf "$rom" "$data/717006"
+    cp "$(dirname "$einstein")/../../_Data_/Einstein.rex" "$data/Einstein.rex"
+    if [ ! -f "$data/flash" ]; then
+        [ -f "$seed" ] || { echo "No flash memory to start from at $seed (set NEWTON_FLASH_SEED)." >&2; exit 1; }
+        cp "$seed" "$data/flash"
+    fi
+    : > "$cmds"; : > "$out"
+    # The emulator reads its commands from standard input; tail keeps that open.
+    ( cd "$data" && nohup bash -c "tail -f -n0 '$cmds' | '$einstein' --serial=null --audio=null --log='$data/einstein.log' '$data'" >> "$out" 2>&1 & )
+    local i=0
+    until pgrep -f "$einstein .*$data" > /dev/null; do
+        i=$((i + 1)); [ $i -gt 50 ] && { echo "The emulator did not start; see $out" >&2; exit 1; }
+        sleep 0.1
+    done
+    pgrep -f "$einstein .*$data" | head -1 > "$pidfile"
+    sleep 6
+    settle 60 || true
+    # The Newton reaches the network through an Ethernet card, which starts out of its slot.
+    send netcard
+    sleep 3
+    settle 20 || true
+    close_card_slip
+    echo "Running (pid $(cat "$pidfile")), data in $data."
+}
+
+stop() {
+    if running; then
+        printf 'quit\n' >> "$cmds"
+        local i=0
+        while running && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+        running && kill "$(cat "$pidfile")" 2>/dev/null || true
+    fi
+    pkill -f "tail -f -n0 $cmds" 2>/dev/null || true
+    rm -f "$pidfile"
+    echo "Stopped."
+}
+
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+    start) start ;;
+    stop) stop ;;
+    status) if running; then echo "Running (pid $(cat "$pidfile"))."; else echo "Not running."; fi ;;
+    reset) stop; rm -f "$data/flash"; start ;;
+    shot) send "screenshot $(abspath "${1:?bin/newton shot FILE.png}")"; echo "$(abspath "$1")" ;;
+    tap) send "tap $*" ;;
+    drag) send "drag $*" ;;
+    key) send "key $*" ;;
+    type) type_text "${1:?bin/newton type TEXT}" ;;
+    netcard) send netcard ;;
+    ns) send "ns $(printf '%s' "$*" | tr '\n' ' ')" ;;
+    install) send "install $(abspath "${1:?bin/newton install FILE.pkg}")"; sleep 3 ;;
+    wait) settle "${1:-30}" ;;
+    sheet) "$png" sheet "$@" ;;
+    double) "$png" double "$@" ;;
+    open) open_app ;;
+    close) close_app ;;
+    reopen) close_app; open_app ;;
+    go) go "${1:?bin/newton go URL}" "${2:-}" ;;
+    app)
+        "$root/newton/build.sh"
+        # Installing over an old copy fails, so the old one goes first.
+        close_app
+        send 'ns foreach store in GetStores() do begin local p := GetPkgRef("Proxipia:TRH", store); if p then SafeRemovePackage(p) end'
+        sleep 3
+        send "install $root/newton/build/Proxipia.pkg"
+        sleep 4
+        open_app
+        echo "Installed and opened." ;;
+    *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

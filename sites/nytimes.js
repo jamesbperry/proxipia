@@ -1,5 +1,5 @@
-// The New York Times, laid out as a newspaper: the nameplate, serif type, and each kind of
-// page (front page, section, article, live coverage) in its own shape. The general extraction takes any page this does not recognise.
+// The New York Times: front page, section, article and live coverage, in serif. The general
+// extraction takes the rest.
 //
 // @match ^https://www\.nytimes\.com/(\?.*)?$
 // @match ^https://www\.nytimes\.com/section/
@@ -16,7 +16,6 @@ async (h) => {
   const push = html => { if (html) { out.push(html); lastWasRule = false; } };
   const rule = () => { if (!lastWasRule) { out.push('<hr>'); lastWasRule = true; } };
 
-  // The nameplate: full size on the front page, smaller and a way home everywhere else.
   const nameplate = (width, home) => {
     const logo = document.querySelector('a[data-testid="masthead-mobile-logo"] svg, [data-testid="masthead-logo"] svg, header a[href="/"] svg');
     const picture = h.svg(logo, width).replace('<img ', '<img data-center="1" ');
@@ -24,15 +23,14 @@ async (h) => {
     out.push(home ? '<a href="https://www.nytimes.com/">' + plate + '</a>' : plate);
   };
 
-  // The Times serves every photograph in several crops. Its phone pages use square ones;
-  // these suit the screen better.
+  // Photographs come in several crops; the phone pages use square ones, these suit the screen better.
   const crop = (img, name) => {
     const src = (img.currentSrc || img.src || '').split('?')[0];
     if (!/^https:\/\/static01\.nyt\.com\/.+\.jpg$/.test(src)) return '';
     return src.replace(/-[A-Za-z0-9]+(-v\d+)?\.jpg$/, '-' + name + '$1.jpg');
   };
-  // Not every photograph has every crop, so each one asked for is tried in the page first;
-  // settle() then puts in the crop, or the photograph as the page had it.
+  // Not every photograph has every crop: each is tried in the page first, and settle() puts
+  // in the crop or the photograph as the page had it.
   const tried = [];
   const photo = (img, width) => {
     const src = crop(img, 'mediumThreeByTwo440');
@@ -55,7 +53,6 @@ async (h) => {
   };
   const headline = (tag, a, title) => '<' + tag + ' data-plain-links="1">' + h.link(a.href, h.esc(title)) + '</' + tag + '>';
 
-  // Text with its links, bold and italics kept.
   const inline = el => [...el.childNodes].map(n => {
     if (n.nodeType === 3) return h.esc(n.textContent);
     if (n.nodeType !== 1) return '';
@@ -66,7 +63,6 @@ async (h) => {
     return inner;
   }).join('');
 
-  // A photograph at its own shape, with its caption and credit under it.
   const figure = fig => {
     const img = fig.querySelector('img');
     if (!img) return;
@@ -78,8 +74,7 @@ async (h) => {
     if (caption) push('<p><i>' + h.esc(caption.replace(/\s+/g, ' ').trim()) + '</i></p>');
   };
 
-  // Running text: paragraphs, subheadings, lists, quotes and photographs in the order they
-  // fall, leaving out anything inside what skip matches. Returns how many paragraphs.
+  // Returns how many paragraphs.
   const flow = (container, skip) => {
     let paragraphs = 0;
     for (const el of container.querySelectorAll('p, h2, h3, figure, blockquote, li')) {
@@ -105,7 +100,7 @@ async (h) => {
     out.push('<hr>');
     const seen = new Set();
     let picture = null, label = '', byline = '', section = '', stories = 0;
-    // The page's sections sit one inside another; the outermost hold everything once.
+    // Sections nest; the outermost hold everything once.
     const nodes = [...document.querySelectorAll('[data-testid="programming-node"]')]
       .filter(n => !n.parentElement.closest('[data-testid="programming-node"]'));
     const wanted = 'nav, figure img, p.indicate-hover, p.summary-class, hr, span[class*="statusLabel"], p[class*="opinionByline"], h2';
@@ -113,7 +108,6 @@ async (h) => {
       for (const el of node.querySelectorAll(wanted)) {
         if (el.closest('[data-testid="StandardAd"]')) continue;
         if (el.tagName === 'NAV') {
-          // A topic strip: its name, then the stories filed under it.
           const title = h.text(el.querySelector('p'));
           const links = [...el.querySelectorAll('li a')].map(a => h.link(a.href, h.esc(h.text(a)))).join(' \u00b7 ');
           if (title && links) { rule(); push('<p><b>' + h.esc(title.toUpperCase()) + '</b> ' + links + '</p>'); }
@@ -124,8 +118,8 @@ async (h) => {
         } else if (el.tagName === 'SPAN') {
           if (!label && !el.children.length && h.text(el).length < 24) label = h.text(el);
         } else if (el.tagName === 'H2') {
-          // A part of the page: Opinion, More News and the like. It is kept until a story
-          // follows, so a part still to load leaves no bare name.
+          // A part's name (Opinion, More News) is kept until a story follows, so a part still to
+          // load leaves no bare name.
           const parts = [];
           const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
           while (walker.nextNode()) { const t = walker.currentNode.textContent.replace(/\s+/g, ' ').trim(); if (t) parts.push(t); }
@@ -156,7 +150,6 @@ async (h) => {
     return stories >= 5 ? 'The New York Times' : null;
   };
 
-  // A section: its name under the nameplate, the highlighted stories, then the latest.
   const section = () => {
     const name = h.text(document.querySelector('h1'));
     const stories = [...document.querySelectorAll('#collection-highlights-container article, #stream-panel li article')];
@@ -187,8 +180,6 @@ async (h) => {
     return name + ' - The New York Times';
   };
 
-  // An article: headline, summary, the lead photograph and its caption, who wrote it and
-  // when, then the text with its photographs where they fall.
   const article = () => {
     const body = document.querySelector('section[name="articleBody"]');
     const title = h.text(document.querySelector('h1[data-testid="headline"], article h1'));
@@ -209,8 +200,6 @@ async (h) => {
     return paragraphs >= 2 ? title + ' - The New York Times' : null;
   };
 
-  // Live coverage: the headline and what it is about, then each update, newest first, under
-  // the time it was filed and who filed it.
   const live = () => {
     const feed = document.querySelector('#live-feed-items');
     const title = h.text(document.querySelector('article h1, h1'));
@@ -246,7 +235,7 @@ async (h) => {
   };
 
   const path = location.pathname;
-  // The front page and the sections fill in their lower parts as a reader scrolls to them.
+  // The front page and the sections fill in their lower parts as a reader scrolls.
   if (path === '/' || path.startsWith('/section/')) await h.scrolled(24);
   const title = path === '/' ? front() : path.startsWith('/section/') ? section() : path.startsWith('/live/') ? live() : article();
   return title ? settle(out.join('\n')).then(html => ({ title, html, serif: true })) : null;

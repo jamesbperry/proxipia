@@ -87,6 +87,44 @@ class SharedKeyTest {
         )
     }
 
+    // The same values as in newton/tests/logic.newt.
+    @Test
+    fun replyTagsMatchTheNewtonSide() {
+        val request = "go 1 https://example.com/"
+        fun tag(body: ByteArray) = key.replyTag("0011223344556677", "8899aabbccddeeff", request, body)
+        assertEquals("94190BE55169B018CDE3E4C848759200E6E3BBBF", tag("abc".toByteArray()))
+        assertEquals("80EFF7E68B4731C4F4F529353B68E3C6DA6F4A18", tag(ByteArray(300) { 'a'.code.toByte() }))
+        assertEquals("96A05B1DB3ACB89F532282AE458DFFDB8F29D24A", tag(ByteArray(64) { 'a'.code.toByte() }))
+    }
+
+    @Test
+    fun theReplyToAKeyedRequestIsTaggedOnceAndARefusalToo() {
+        val handshake = Handshake(key)
+        val body = byteArrayOf(2, 10, 9)
+        assertNull(handshake.replyTag("go 1 x", body))        // no hello, nothing to tag with
+        val mine = handshake.hello("0011223344556677").take(16)
+        assertNull(handshake.replyTag("go 1 x", body))        // no request yet
+        val line = "auth " + key.tag("newton", "0011223344556677", mine, "go 1 x") + " go 1 x"
+        assertEquals("go 1 x", NewtonServer.request(line, handshake, keyed = true))
+        val tag = key.replyTag("0011223344556677", mine, "go 1 x", body)
+        assertEquals(tag, handshake.replyTag("go 1 x", body))
+        assertNull(handshake.replyTag("go 1 x", body))
+        // On the wire: the length, the tag, the bytes.
+        val out = java.io.ByteArrayOutputStream()
+        NewtonServer.send(body, "".byteInputStream(), out, tag)
+        assertEquals("00000003$tag", String(out.toByteArray(), 0, 48, Charsets.US_ASCII))
+        assertEquals(51, out.size())
+        // A request that is refused still gets a tagged answer.
+        val again = handshake.hello("0011223344556677").take(16)
+        assertNull(NewtonServer.request("auth " + "0".repeat(40) + " go 1 y", handshake, keyed = true))
+        assertEquals(key.replyTag("0011223344556677", again, "go 1 y", body), handshake.replyTag("go 1 y", body))
+        // Without a key there is no tag.
+        val open = Handshake(null)
+        open.hello("0011223344556677")
+        NewtonServer.request("auth ABC go 1 x", open, keyed = false)
+        assertNull(open.replyTag("go 1 x", body))
+    }
+
     @Test
     fun aRequestWithTheRightTagIsCarriedOutOnce() {
         val handshake = Handshake(key)

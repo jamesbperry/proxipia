@@ -17,19 +17,16 @@ class RenderedPage(
     val html: String,
     // The site script that laid the page out, if one did.
     val by: String? = null,
-    // A picture of the page as the browser drew it, when one was asked for.
+    // The page as the browser drew it, when asked for.
     val shot: ByteArray? = null,
-    // For working on site scripts: the page's text as a reader sees it, why a site script
-    // failed if one did, and how long the script took.
+    // For working on site scripts: the text a reader sees, why a script failed, how long it took.
     val seen: String? = null,
     val scriptError: String? = null,
     val scriptMillis: Long = 0,
 )
 
 // Pages are read through an installed Edge or Chrome that bin/browser starts with a profile
-// of its own and a debugging port. Sites treat it as an ordinary browser, and the user can
-// sign in to sites and answer "are you a person" checks in its window. The proxy attaches
-// to it; it never starts a browser of its own.
+// of its own and a debugging port. The proxy attaches to it; it never starts its own.
 // Playwright is thread-bound: every call runs on one thread.
 class Renderer(
     private val viewportWidth: Int,
@@ -71,7 +68,7 @@ class Renderer(
         // The user may have quit the browser; look for it again.
         if (browser?.isConnected == false) forget()
         context?.let { return it }
-        // Playwright is only used to talk to the installed browser: it needs none of its own.
+        // Playwright only talks to the installed browser: it needs none of its own.
         val pw = playwright ?: Playwright.create(
             Playwright.CreateOptions().setEnv(mapOf("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" to "1")),
         ).also { playwright = it }
@@ -82,9 +79,8 @@ class Renderer(
         return (br.contexts().firstOrNull() ?: br.newContext()).also { context = it }
     }
 
-    // The tab to render a page in. The browser is the user's, on their screen: opening a
-    // tab there shows it, even when it is hidden. So there is one tab for pages and one for
-    // pictures, each used again every time. bin/browser starts with two empty tabs for this.
+    // The browser is on the user's screen, and a new tab shows there: so one tab for pages and
+    // one for pictures, each reused. bin/browser starts with two empty tabs for this.
     private fun tab(): Page {
         context()
         lastUsed = System.currentTimeMillis()
@@ -92,8 +88,7 @@ class Renderer(
         return emptyTab(pictureTab).also { renderTab = it }
     }
 
-    // The tab to draw a picture in. It is not the page's tab: the page stays open there
-    // while its pictures are fetched.
+    // Not the page's tab: the page stays open there while its pictures are fetched.
     private fun tabForPicture(): Page {
         context()
         pictureTab?.takeIf { !it.isClosed }?.let { return it }
@@ -116,17 +111,14 @@ class Renderer(
         }
     }
 
-    // The page stays open in its tab after it has been read, as it would with a person
-    // reading it. It is emptied when nothing has been asked for in a while, and when the
-    // proxy stops.
+    // The page stays open after it is read, as with a person reading. Emptied when idle.
     private fun emptyIfIdle() {
         val page = renderTab ?: return
         if (System.currentTimeMillis() - lastUsed < IDLE_MILLIS || page.isClosed || page.url() == "about:blank") return
         runCatching { page.navigate("about:blank") }
     }
 
-    // Runs a piece of rendering. A failure may only mean that the user quit the browser
-    // and started it again since the last page: look for it afresh and try once more.
+    // A failure may only mean the user restarted the browser: look for it afresh, try once more.
     private fun <T> again(block: () -> T): T = try {
         block()
     } catch (e: com.microsoft.playwright.PlaywrightException) {
@@ -160,9 +152,8 @@ class Renderer(
             }
             if (isCheck(response?.status() ?: 200, page.content())) {
                 val at = page.url()
-                // Open the check again in a tab of its own for the user to answer. The tab
-                // rendered in has a narrow fixed size that cannot be taken off again, and a
-                // page laid out for the window gets cut off in it.
+                // Open the check again in a tab of its own. The render tab's narrow fixed size cannot
+                // be taken off again, and cuts off a page laid out for the window.
                 checkPage = context().newPage().also {
                     runCatching { it.navigate(url, Page.NavigateOptions().setWaitUntil(WaitUntilState.DOMCONTENTLOADED).setTimeout(30_000.0)) }
                     it.bringToFront()
@@ -188,8 +179,7 @@ class Renderer(
             }
             val scriptMillis = System.currentTimeMillis() - started
             if (script != null && bespoke == null && scriptError == null) scriptError = "$DECLINED ${script.name}"
-            // A page may put off drawing what is off screen (content-visibility), and what is
-            // not drawn has no innerText: draw it all for the moment it is read.
+            // What is not drawn (content-visibility) has no innerText: draw it all while it is read.
             val text = if (seen) runCatching {
                 page.evaluate(
                     "(() => { const s = document.createElement('style'); s.textContent = '* { content-visibility: visible !important }'; " +
@@ -242,8 +232,7 @@ class Renderer(
             "captcha-delivery.com", "challenges.cloudflare.com", "hcaptcha.com", "google.com/recaptcha", "px-captcha",
         )
 
-        // Whether a site answered with an "are you a person" check in place of the page:
-        // a refusal status together with one of the well-known check services.
+        // A refusal status together with one of the well-known check services.
         fun isCheck(status: Int, html: String): Boolean =
             status in CHECK_STATUSES && CHECK_MARKERS.any { html.contains(it) }
 
@@ -312,7 +301,7 @@ class Renderer(
                 copy.setAttribute('height', Math.round(drawn * r.height / r.width));
                 return picture('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy)), w, w * r.height / r.width, '');
               };
-              // Everything a selector matches, inside open shadow roots too, in page order.
+              // Inside open shadow roots too, in page order.
               const all = (sel, root) => {
                 const found = [];
                 const visit = node => {
@@ -324,15 +313,13 @@ class Renderer(
                 visit(root || document);
                 return found;
               };
-              // The whole card a headline belongs to: the largest thing around el that holds
-              // no second match of sel.
+              // The largest thing around el that holds no second match of sel.
               const card = (el, sel) => {
                 let c = el;
                 while (c.parentElement && c.parentElement !== document.body && c.parentElement.querySelectorAll(sel).length <= 1) c = c.parentElement;
                 return c;
               };
               const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|BUTTON|SVG|IFRAME|FORM|SELECT|INPUT|TEXTAREA)$/i;
-              // Text with its links, bold and italics kept.
               const inline = el => [...el.childNodes].map(n => {
                 if (n.nodeType === 3) return esc(n.textContent.replace(/\s+/g, ' '));
                 if (n.nodeType !== 1 || SKIP.test(n.tagName)) return '';
@@ -345,10 +332,8 @@ class Renderer(
                 if (n.tagName === 'CODE') return '<code>' + inner + '</code>';
                 return inner;
               }).join('');
-              // Running text in the order it falls: paragraphs, subheadings, lists, quotes,
-              // preformatted text and pictures with their captions. o.skip is a selector for
-              // what to leave out, o.each(el) may return HTML to use for an element in place
-              // of the usual, o.width is for pictures. The result has .paragraphs.
+              // Running text in page order. o.skip: selector to leave out; o.each(el): HTML to use
+              // in place of the usual; o.width: for pictures. The result has .paragraphs.
               const flow = (root, o) => {
                 o = o || {};
                 const width = o.width || 312, parts = [];
@@ -360,8 +345,7 @@ class Renderer(
                   const cap = n.tagName === 'IMG' ? '' : text(n.querySelector('figcaption'));
                   if (cap) parts.push('<p><i>' + esc(cap) + '</i></p>');
                 };
-                // Text that stands straight in a container, with the links and emphasis
-                // beside it, is a paragraph too: not every site wraps each one in <p>.
+                // Text straight in a container, with links and emphasis beside it, is a paragraph too.
                 const LOOSE = /^(A|B|I|EM|STRONG|CODE|U|SMALL|SUB|SUP|CITE|ABBR|FONT|SPAN|BR)$/;
                 const BLOCKY = 'p, div, ul, ol, li, figure, img, picture, blockquote, pre, table, h1, h2, h3, h4, h5, h6, section, article';
                 const walk = el => {
@@ -375,8 +359,8 @@ class Renderer(
                     if (o.skip && n.matches(o.skip)) continue;
                     const own = o.each ? o.each(n) : undefined;
                     if (own !== undefined && own !== null) { end(); if (own) parts.push(own); continue; }
-                    // A run needs words of its own, or one long stretch inside a span: a box of
-                    // nothing but short spans is a label or a control, not a sentence.
+                    // A run needs words of its own, or one long stretch inside a span: a box of nothing
+                    // but short spans is a label or a control.
                     if (LOOSE.test(t) && !n.querySelector(BLOCKY)) { if (n.textContent.trim().length >= 60) words = true; run += inline({ childNodes: [n] }); continue; }
                     end();
                     if (t === 'P') { const s = inline(n).trim(); if (s) { parts.push('<p>' + s + '</p>'); paragraphs++; } else if (n.querySelector('img')) figure(n); }
@@ -396,8 +380,7 @@ class Renderer(
                 html.paragraphs = paragraphs;
                 return html;
               };
-              // The page being made. add() takes HTML; rule() draws a divider unless one was
-              // just drawn; label() is a small capital line above a headline.
+              // rule() draws a divider unless one was just drawn.
               const page = () => {
                 const out = [];
                 let ruled = true;
@@ -411,9 +394,8 @@ class Renderer(
                 };
                 return made;
               };
-              // The pictures a stylesheet draws behind el, for every screen width, not only
-              // this one: a phone page often shows a short mark where the wide page has the
-              // full nameplate.
+              // For every screen width, not only this one: a phone page often shows a short mark
+              // where the wide page has the full nameplate.
               const backgrounds = el => {
                 const found = [];
                 const scan = rules => {
@@ -430,9 +412,8 @@ class Renderer(
                 for (const sheet of document.styleSheets) { try { scan(sheet.cssRules); } catch (e) {} }
                 return found;
               };
-              // A nameplate w wide from el: a drawing inside it, its picture, or what a
-              // stylesheet draws behind it, whichever is widest for its height. o.ink draws a
-              // vector one in solid black (for a mark that is white or coloured on the page).
+              // Whichever is widest for its height: a drawing inside el, its picture, or a stylesheet
+              // background. o.ink draws a vector one in solid black.
               const logo = (el, w, o) => {
                 if (!el) return '';
                 o = o || {};
@@ -466,9 +447,8 @@ class Renderer(
                 const best = options[0];
                 return best ? picture(best.src, w, w * best.ratio, o.alt || '').replace('<img ', '<img data-center="1" ') : '';
               };
-              // "7h", "3d", "Nov 22": how long ago a time was, as short as a feed shows it.
               const ago = when => {
-                // A <time> element, by its datetime or failing that its words, or a date.
+                // A <time> element (its datetime, failing that its words) or a date.
                 if (when && when.getAttribute) when = when.getAttribute('datetime') || when.textContent;
                 const then = new Date(when);
                 if (isNaN(then)) return '';
@@ -478,11 +458,9 @@ class Renderer(
                 if (mins < 60 * 24 * 30) return Math.round(mins / 60 / 24) + 'd';
                 return then.toLocaleDateString('en-US', then.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' });
               };
-              // 1381 as "1.4K".
               const count = n => { n = +n; return isNaN(n) ? '' : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K' : String(n); };
-              // Scrolls down the page as a reader would, so that what a site loads on the way
-              // is there, then back to the top. For a script to await before it reads a front
-              // page or a feed; it costs screens times pause in time.
+              // Scrolls down and back to the top, so what a site loads on the way is there. Costs
+              // screens times pause.
               const scrolled = async (screens, pause) => {
                 const step = Math.max(300, innerHeight * 0.9);
                 for (let n = 0, y = step; n < (screens || 12) && y < document.documentElement.scrollHeight; n++, y += step) {
@@ -503,8 +481,8 @@ class Renderer(
     override fun close() {
         executor.submit {
             idleTimer.cancel()
-            // The browser is the user's: leave its window alone, but close the check and
-            // empty the tabs used, which also lets the next run find them again.
+            // The browser is the user's: leave its window, but close the check and empty the tabs
+            // used, so the next run finds them again.
             runCatching { checkPage?.close() }
             runCatching { renderTab?.takeIf { !it.isClosed }?.navigate("about:blank") }
             runCatching { pictureTab?.takeIf { !it.isClosed }?.navigate("about:blank") }
@@ -514,8 +492,8 @@ class Renderer(
     }
 }
 
-// Pictures a site script made in the page (a logo drawn as SVG, say) have no address of
-// their own. Each is kept here and given one, which the picture requests then ask for.
+// Pictures a site script made in the page (an SVG logo, say) have no address: each is
+// kept here and given one.
 object InlinePictures {
     const val PREFIX = "https://inline.proxipia.invalid/"
     private val kept = java.util.Collections.synchronizedMap(

@@ -17,10 +17,9 @@ object Mascot {
 
     val gif: ByteArray by lazy { Images.toNewtonGif(draw(), WIDTH) }
 
-    // The same drawing as NewtonScript, for the Newton app to carry in its package
-    // (newton/src/mascot.ns; see `proxy --write-mascot`): a bitmap in 16 grays, in the form
-    // the app is sent its pictures in.
-    // Half the size of the drawing: it sits in the middle of a 320-pixel screen.
+    // The same drawing as NewtonScript for the app's package (newton/src/mascot.ns; see
+    // `proxy --write-mascot`): a 16-gray bitmap in the form the app is sent its pictures in.
+    // Half the drawing's size: it sits in the middle of a 320-pixel screen.
     const val NEWTON_WIDTH = WIDTH / 2
     const val NEWTON_HEIGHT = HEIGHT / 2
 

@@ -1,13 +1,11 @@
-// Proxipia for Newton: logic with no views and no Newton OS calls, so newt64 can test it.
-// build.sh puts this file in front of app.ns; test.sh puts it in front of each test.
+// No views and no Newton OS calls, so newt64 can test it.
 
 ProxLogic := {
-	// Block kinds and style bits, as the proxy sends them (NewtonPage.kt).
+	// Must match the proxy's (NewtonPage.kt).
 	kPara: 0, kH1: 1, kH2: 2, kH3: 3, kItem: 4, kPre: 5, kQuote: 6, kRule: 7, kImage: 8, kTable: 9,
 	kBold: 1, kItalic: 2, kUnderline: 4, kMono: 8, kLink: 16,
 
-	// A packed integer font spec: family + size * 1024 + face.
-	// Family 2 is the simple font; faces are tsBold, tsItalic and tsUnderline.
+	// Packed font spec: family + size * 1024 + face. Family 2 is the simple font.
 	FontFor: func(kind, flags, size)
 	begin
 		local face := 0;
@@ -21,17 +19,15 @@ ProxLogic := {
 		2 + points * 1024 + face;
 	end,
 
-	// The font for a block: one the proxy marked f is set in the fancy (serif) font, which
-	// is family 1, and every other in the simple font.
+	// Blocks the proxy marked f use the fancy (serif) font, family 1.
 	FontIn: func(block, flags, size)
 		self:FontFor(block.k, flags, size) - (if block.f then 1 else 0),
 
-	// Where a block of this width starts: centred in the room if the proxy marked it a.
+	// Centred in the room if the proxy marked the block a.
 	LeftFor: func(block, left, right, width)
 		if block.a and width < right - left then left + (right - left - width) div 2 else left,
 
-	// The proxy's [length, flags, ...] as a paragraph view's [length, font, ...].
-	// Nil when the block is all in one plain style.
+	// The proxy's [length, flags, ...] as [length, font, ...]; nil if all one plain style.
 	StylesFor: func(block, size)
 	begin
 		if not block.s then return nil;
@@ -49,8 +45,7 @@ ProxLogic := {
 	GapBefore: func(kind)
 		if kind = 1 or kind = 2 then 8 else if kind = 3 or kind = 7 then 6 else if kind = 4 then 2 else 4,
 
-	// The link a tap on a block follows: the one at the character tapped, or, when the whole
-	// block is one link (a headline), that link wherever the tap fell.
+	// The link at the character tapped, or the block's only link if it covers the block.
 	LinkFor: func(block, offset)
 	begin
 		local index := self:LinkAt(block.l, offset);
@@ -58,7 +53,7 @@ ProxLogic := {
 		if block.l and Length(block.l) = 3 and block.l[0] = 0 and block.l[1] >= StrLen(block.t) then block.l[2] else nil;
 	end,
 
-	// The index into the page's hrefs for the link at a character offset, or nil.
+	// Index into the page's hrefs, or nil.
 	LinkAt: func(links, offset)
 	begin
 		if not links or not offset or offset < 0 then return nil;
@@ -70,7 +65,7 @@ ProxLogic := {
 	IsDigit: func(c)
 		Ord(c) >= 48 and Ord(c) <= 57,
 
-	// The leading digits of a string as an integer; nil if there are none or too many.
+	// Leading digits as an integer; nil if none or too many.
 	ParseNumber: func(str)
 	begin
 		if not str then return nil;
@@ -89,7 +84,7 @@ ProxLogic := {
 		if started then n else nil;
 	end,
 
-	// "192.168.1.20" as [192, 168, 1, 20]; nil for anything else, such as a host name.
+	// "192.168.1.20" as [192, 168, 1, 20]; nil for anything else.
 	ParseIP: func(str)
 	begin
 		if not str then return nil;
@@ -111,7 +106,7 @@ ProxLogic := {
 		if Length(out) = 4 then out else nil;
 	end,
 
-	// A copy without spaces and control characters at either end.
+	// Also trims control characters.
 	Trim: func(str)
 	begin
 		if not str then return "";
@@ -121,9 +116,7 @@ ProxLogic := {
 		if last < first then "" else SubStr(str, first, last - first + 1);
 	end,
 
-	// One request line for the proxy's Newton port.
-	// A picture request's number: the width wanted and, after a comma, how far to lift the
-	// picture's mid-tones, as a gamma in tenths from 10 (not at all) to 20.
+	// Width, then gamma in tenths: 10 (no lift of the mid-tones) to 20.
 	PictureNumber: func(width, tenths)
 		width & "," & self:GammaTenths(tenths),
 
@@ -137,12 +130,13 @@ ProxLogic := {
 	RequestLine: func(verb, number, text)
 		verb & " " & number & " " & self:Trim(text) & "\n",
 
-	// History is an array of addresses, newest last; the last one is the page on screen.
+	// History: pages, newest last; the last is on screen. Each is {url, part, y, x}:
+	// the part at the top of the screen and how far down it (see Place).
 	Visit: func(history, url, limit)
 	begin
 		local n := Length(history);
-		if n > 0 and StrEqual(history[n - 1], url) then return history;
-		AddArraySlot(history, url);
+		if n > 0 and StrEqual(history[n - 1].url, url) then return history;
+		AddArraySlot(history, {url: url, part: 1, y: 0, x: 0});
 		if Length(history) > limit then begin
 			for i := 1 to Length(history) - 1 do history[i - 1] := history[i];
 			SetLength(history, Length(history) - 1);
@@ -150,7 +144,7 @@ ProxLogic := {
 		history;
 	end,
 
-	// Drops the page on screen and returns the address before it, or nil if there is none.
+	// Drops the page on screen; returns the one before, or nil.
 	Back: func(history)
 	begin
 		local n := Length(history);
@@ -159,15 +153,61 @@ ProxLogic := {
 		history[n - 2];
 	end,
 
-	// The status line while several parts of a page are on screen together.
+	// [part, y]: the part holding the top of the screen, and how far down that part.
+	Place: func(parts, origin)
+	begin
+		local found := parts[0];
+		foreach p in parts do
+			if p.top <= origin then found := p;
+		[if found.part < 1 then 1 else found.part, if origin > found.top then origin - found.top else 0];
+	end,
+
+	// Only if the page on screen is the last of the trail.
+	Remember: func(history, url, place, x)
+	begin
+		local n := Length(history);
+		if n = 0 or not StrEqual(history[n - 1].url, url) then return nil;
+		history[n - 1].part := place[0];
+		history[n - 1].y := place[1];
+		history[n - 1].x := x;
+		true;
+	end,
+
+	// Pages kept whole for Back: {url, page, parts, x, y}, newest last. Replaces any
+	// earlier copy of the same address; the oldest go beyond limit.
+	Keep: func(kept, entry, limit)
+	begin
+		local list := [];
+		foreach old in kept do
+			if not StrEqual(old.url, entry.url) then AddArraySlot(list, old);
+		AddArraySlot(list, entry);
+		local first := if Length(list) > limit then Length(list) - limit else 0;
+		SetLength(kept, 0);
+		for i := first to Length(list) - 1 do AddArraySlot(kept, list[i]);
+		kept;
+	end,
+
+	// Removes and returns the kept copy of an address, or nil.
+	TakeKept: func(kept, url)
+	begin
+		local found := nil;
+		local list := [];
+		foreach e in kept do
+			if StrEqual(e.url, url) then found := e else AddArraySlot(list, e);
+		if not found then return nil;
+		SetLength(kept, 0);
+		foreach e in list do AddArraySlot(kept, e);
+		found;
+	end,
+
+	// Status line while several parts are on screen.
 	StatusSpan: func(page, first, last)
 		if page.parts < 2 or first = 0 then page.title
 		else if first = last then page.title & " (" & first & " of " & page.parts & ")"
 		else page.title & " (" & first & "-" & last & " of " & page.parts & ")",
 
-	// When the rest of a page replaces its opening: the pictures already fetched for the
-	// opening's blocks go to the same pictures in the new blocks, so none is fetched twice.
-	// Returns how many were kept.
+	// Pictures already fetched for the opening go to the same pictures in the new blocks,
+	// so none is fetched twice. Returns how many were kept.
 	KeepPictures: func(old, new)
 	begin
 		local kept := 0;
@@ -187,9 +227,7 @@ ProxLogic := {
 		kept;
 	end,
 
-	// The size a picture is shown at, as [width, height]: its own size, made to fit the
-	// width there is and the tallest picture the proxy sends. A picture of unknown height
-	// gets a small placeholder until it arrives.
+	// [width, height], fitted to room and tallest. Unknown height gets a small placeholder.
 	PictureSize: func(width, height, room, tallest)
 	begin
 		local w := if width and width > 0 and width < room then width else room;
@@ -204,8 +242,7 @@ ProxLogic := {
 		[w, h];
 	end,
 
-	// Where a drag leaves the page: the origin it started from, moved by how far the pen
-	// has gone the other way, kept inside the page. Returns [x, y].
+	// [x, y]: the starting origin moved against the pen, kept inside the page.
 	DragTo: func(startX, startY, penLeft, penUp, maxX, maxY)
 	begin
 		local x := startX + penLeft;
@@ -217,7 +254,7 @@ ProxLogic := {
 		[x, y];
 	end,
 
-	// Where a character first occurs in a string at or after an offset, or nil.
+	// Offset of ch at or after start, or nil.
 	Find: func(str, ch, start)
 	begin
 		for i := start to StrLen(str) - 1 do
@@ -228,10 +265,8 @@ ProxLogic := {
 	StartsWith: func(str, prefix)
 		StrLen(str) >= StrLen(prefix) and StrEqual(SubStr(str, 0, StrLen(prefix)), prefix),
 
-	// An address as the address bar shows it, in at most limit characters:
-	// {secure, text}. "https://" is left to a lock picture. Anything after the path (a
-	// query or a fragment) goes first; if it is still too long, the start of the path
-	// gives way to "...", so the site and the end of the path stay readable.
+	// {secure, text} in at most limit characters. "https://" and anything after the path
+	// go; if still too long, the start of the path gives way to "...".
 	ShortUrl: func(url, limit)
 	begin
 		local text := self:Trim(url);
@@ -257,8 +292,7 @@ ProxLogic := {
 		{secure: secure, text: text};
 	end,
 
-	// What was written in the address editor, as one line: returns and other control
-	// characters are dropped.
+	// Drops returns and other control characters.
 	OneLine: func(str)
 	begin
 		if not str then return "";
@@ -268,7 +302,7 @@ ProxLogic := {
 		self:Trim(out);
 	end,
 
-	// Favorites are an array of {title, url}.
+	// Favorites: an array of {title, url}.
 	FavoriteIndex: func(favorites, url)
 	begin
 		for i := 0 to Length(favorites) - 1 do
@@ -276,7 +310,7 @@ ProxLogic := {
 		nil;
 	end,
 
-	// Adds a favorite unless it is there already or the list is full. Returns true if added.
+	// True if added; nil if already there or the list is full.
 	AddFavorite: func(favorites, title, url, limit)
 	begin
 		if StrLen(url) = 0 or self:FavoriteIndex(favorites, url) or Length(favorites) >= limit then return nil;
@@ -293,86 +327,85 @@ ProxLogic := {
 		true;
 	end,
 
-	// ---- The shared key: each side proves to the other that it knows it
+	// ---- The shared key
 	//
-	// Newton OS has no hash function, so SHA-1 and HMAC are written out here. A NewtonScript
-	// integer has 30 bits, so every 32-bit word is kept as two 16-bit halves, and shifts are
-	// done by multiplying and dividing, which cannot run over.
+	// Newton OS has no hash function. Integers have 30 bits, so each 32-bit word is two
+	// 16-bit halves, and shifts are multiplies and divides, which cannot run over.
 
-	// SHA-1 of an array of byte values; returns an array of 20 byte values.
+	// Array of byte values in; 20 byte values out.
 	Sha1: func(bytes)
+		self:Sha1Pad(self:Sha1Start(), bytes, Length(bytes)),
+
+	// The same for a binary object.
+	Sha1Binary: func(data)
+		self:Sha1Rest(self:Sha1Start(), data, 0, Length(data), Length(data)),
+
+	// Piecewise: Sha1Start, Sha1Blocks for each piece of whole 64-byte blocks, then
+	// Sha1Rest for the last piece, whatever its length.
+	//
+	// The starting state: five words as ten halves.
+	Sha1Start: func()
 	begin
-		local n := Length(bytes);
-		local total := ((n + 8) div 64 + 1) * 64;
-		local m := Array(total, 0);
-		for i := 0 to n - 1 do m[i] := bytes[i];
-		m[n] := 128;
-		local bits := n * 8;
-		m[total - 4] := Band(bits div 16777216, 255);
-		m[total - 3] := Band(bits div 65536, 255);
-		m[total - 2] := Band(bits div 256, 255);
-		m[total - 1] := Band(bits, 255);
 		local h := Array(10, 0);
 		h[0] := 26437; h[1] := 8961;      // 67452301
 		h[2] := 61389; h[3] := 43913;     // EFCDAB89
 		h[4] := 39098; h[5] := 56574;     // 98BADCFE
 		h[6] := 4146; h[7] := 21622;      // 10325476
 		h[8] := 50130; h[9] := 57840;     // C3D2E1F0
+		h;
+	end,
+
+	// count 64-byte blocks of a binary object, from offset, into the state. Machine code
+	// in the package (nativeSha1: newton/native/sha1.c via src/native.ns), which answers
+	// nil, having done nothing, at anything unexpected; the NewtonScript under newt64.
+	Sha1Blocks: func(h, data, offset, count)
+	begin
+		if self.nativeSha1 and self:nativeSha1(h, data, offset, count) then return true;
+		self:Sha1BlocksSlow(h, data, offset, count);
+	end,
+
+	Sha1BlocksSlow: func(h, data, offset, count)
+	begin
 		local wh := Array(80, 0);
 		local wl := Array(80, 0);
-		local ah, al, bh, bl, ch, cl, dh, dl, eh, el, fh, fl, kh, kl, xh, xl, hi, lo, at;
-		for blk := 0 to total - 64 by 64 do begin
+		local at := offset;
+		for blk := 1 to count do begin
 			for t := 0 to 15 do begin
-				at := blk + t * 4;
-				wh[t] := m[at] * 256 + m[at + 1];
-				wl[t] := m[at + 2] * 256 + m[at + 3];
+				wh[t] := ExtractByte(data, at) * 256 + ExtractByte(data, at + 1);
+				wl[t] := ExtractByte(data, at + 2) * 256 + ExtractByte(data, at + 3);
+				at := at + 4;
 			end;
-			for t := 16 to 79 do begin
-				xh := Bxor(Bxor(wh[t - 3], wh[t - 8]), Bxor(wh[t - 14], wh[t - 16]));
-				xl := Bxor(Bxor(wl[t - 3], wl[t - 8]), Bxor(wl[t - 14], wl[t - 16]));
-				wh[t] := Band(xh * 2, 65535) + xl div 32768;
-				wl[t] := Band(xl * 2, 65535) + xh div 32768;
-			end;
-			ah := h[0]; al := h[1]; bh := h[2]; bl := h[3]; ch := h[4]; cl := h[5];
-			dh := h[6]; dl := h[7]; eh := h[8]; el := h[9];
-			for t := 0 to 79 do begin
-				if t < 20 then begin
-					fh := Bor(Band(bh, ch), Band(Bxor(bh, 65535), dh));
-					fl := Bor(Band(bl, cl), Band(Bxor(bl, 65535), dl));
-					kh := 23170; kl := 31129;     // 5A827999
-				end
-				else if t < 40 then begin
-					fh := Bxor(Bxor(bh, ch), dh);
-					fl := Bxor(Bxor(bl, cl), dl);
-					kh := 28377; kl := 60321;     // 6ED9EBA1
-				end
-				else if t < 60 then begin
-					fh := Bor(Bor(Band(bh, ch), Band(bh, dh)), Band(ch, dh));
-					fl := Bor(Bor(Band(bl, cl), Band(bl, dl)), Band(cl, dl));
-					kh := 36635; kl := 48348;     // 8F1BBCDC
-				end
-				else begin
-					fh := Bxor(Bxor(bh, ch), dh);
-					fl := Bxor(Bxor(bl, cl), dl);
-					kh := 51810; kl := 49622;     // CA62C1D6
-				end;
-				// a turned left by 5, plus f, e, k and the word
-				lo := Band(al * 32, 65535) + ah div 2048 + fl + el + kl + wl[t];
-				hi := Band(ah * 32, 65535) + al div 2048 + fh + eh + kh + wh[t] + lo div 65536;
-				eh := dh; el := dl;
-				dh := ch; dl := cl;
-				// b turned left by 30, which is right by 2
-				ch := bh div 4 + Band(bl, 3) * 16384;
-				cl := bl div 4 + Band(bh, 3) * 16384;
-				bh := ah; bl := al;
-				ah := Band(hi, 65535); al := Band(lo, 65535);
-			end;
-			lo := h[1] + al; h[1] := Band(lo, 65535); h[0] := Band(h[0] + ah + lo div 65536, 65535);
-			lo := h[3] + bl; h[3] := Band(lo, 65535); h[2] := Band(h[2] + bh + lo div 65536, 65535);
-			lo := h[5] + cl; h[5] := Band(lo, 65535); h[4] := Band(h[4] + ch + lo div 65536, 65535);
-			lo := h[7] + dl; h[7] := Band(lo, 65535); h[6] := Band(h[6] + dh + lo div 65536, 65535);
-			lo := h[9] + el; h[9] := Band(lo, 65535); h[8] := Band(h[8] + eh + lo div 65536, 65535);
+			self:Sha1Block(h, wh, wl);
 		end;
+		true;
+	end,
+
+	// The last length bytes of a message of total bytes, from a binary object.
+	// Returns the hash as 20 byte values.
+	Sha1Rest: func(h, data, offset, length, total)
+	begin
+		local whole := length div 64;
+		self:Sha1Blocks(h, data, offset, whole);
+		local from := offset + whole * 64;
+		local tail := Array(length - whole * 64, 0);
+		for i := 0 to Length(tail) - 1 do tail[i] := ExtractByte(data, from + i);
+		self:Sha1Pad(h, tail, total);
+	end,
+
+	// Pads the end of a message of total bytes (byte values); returns the hash as 20 byte values.
+	Sha1Pad: func(h, bytes, total)
+	begin
+		local n := Length(bytes);
+		local size := ((n + 8) div 64 + 1) * 64;
+		local m := Array(size, 0);
+		for i := 0 to n - 1 do m[i] := bytes[i];
+		m[n] := 128;
+		local bits := total * 8;
+		m[size - 4] := Band(bits div 16777216, 255);
+		m[size - 3] := Band(bits div 65536, 255);
+		m[size - 2] := Band(bits div 256, 255);
+		m[size - 1] := Band(bits, 255);
+		self:Sha1Bytes(h, m);
 		local out := Array(20, 0);
 		for i := 0 to 9 do begin
 			out[i * 2] := h[i] div 256;
@@ -381,7 +414,76 @@ ProxLogic := {
 		out;
 	end,
 
-	// HMAC-SHA1 of a message under a key, both arrays of byte values; 20 byte values.
+	// m: byte values, whole 64-byte blocks.
+	Sha1Bytes: func(h, m)
+	begin
+		local wh := Array(80, 0);
+		local wl := Array(80, 0);
+		local at;
+		for blk := 0 to Length(m) - 64 by 64 do begin
+			for t := 0 to 15 do begin
+				at := blk + t * 4;
+				wh[t] := m[at] * 256 + m[at + 1];
+				wl[t] := m[at + 2] * 256 + m[at + 3];
+			end;
+			self:Sha1Block(h, wh, wl);
+		end;
+		true;
+	end,
+
+	// wh and wl are 80 long, with the block's 16 words, as halves, in their first 16 places.
+	Sha1Block: func(h, wh, wl)
+	begin
+		local ah, al, bh, bl, ch, cl, dh, dl, eh, el, fh, fl, kh, kl, xh, xl, hi, lo;
+		for t := 16 to 79 do begin
+			xh := Bxor(Bxor(wh[t - 3], wh[t - 8]), Bxor(wh[t - 14], wh[t - 16]));
+			xl := Bxor(Bxor(wl[t - 3], wl[t - 8]), Bxor(wl[t - 14], wl[t - 16]));
+			wh[t] := Band(xh * 2, 65535) + xl div 32768;
+			wl[t] := Band(xl * 2, 65535) + xh div 32768;
+		end;
+		ah := h[0]; al := h[1]; bh := h[2]; bl := h[3]; ch := h[4]; cl := h[5];
+		dh := h[6]; dl := h[7]; eh := h[8]; el := h[9];
+		for t := 0 to 79 do begin
+			if t < 20 then begin
+				fh := Bor(Band(bh, ch), Band(Bxor(bh, 65535), dh));
+				fl := Bor(Band(bl, cl), Band(Bxor(bl, 65535), dl));
+				kh := 23170; kl := 31129;     // 5A827999
+			end
+			else if t < 40 then begin
+				fh := Bxor(Bxor(bh, ch), dh);
+				fl := Bxor(Bxor(bl, cl), dl);
+				kh := 28377; kl := 60321;     // 6ED9EBA1
+			end
+			else if t < 60 then begin
+				fh := Bor(Bor(Band(bh, ch), Band(bh, dh)), Band(ch, dh));
+				fl := Bor(Bor(Band(bl, cl), Band(bl, dl)), Band(cl, dl));
+				kh := 36635; kl := 48348;     // 8F1BBCDC
+			end
+			else begin
+				fh := Bxor(Bxor(bh, ch), dh);
+				fl := Bxor(Bxor(bl, cl), dl);
+				kh := 51810; kl := 49622;     // CA62C1D6
+			end;
+			// a turned left by 5, plus f, e, k and the word
+			lo := Band(al * 32, 65535) + ah div 2048 + fl + el + kl + wl[t];
+			hi := Band(ah * 32, 65535) + al div 2048 + fh + eh + kh + wh[t] + lo div 65536;
+			eh := dh; el := dl;
+			dh := ch; dl := cl;
+			// b turned left by 30, which is right by 2
+			ch := bh div 4 + Band(bl, 3) * 16384;
+			cl := bl div 4 + Band(bh, 3) * 16384;
+			bh := ah; bl := al;
+			ah := Band(hi, 65535); al := Band(lo, 65535);
+		end;
+		lo := h[1] + al; h[1] := Band(lo, 65535); h[0] := Band(h[0] + ah + lo div 65536, 65535);
+		lo := h[3] + bl; h[3] := Band(lo, 65535); h[2] := Band(h[2] + bh + lo div 65536, 65535);
+		lo := h[5] + cl; h[5] := Band(lo, 65535); h[4] := Band(h[4] + ch + lo div 65536, 65535);
+		lo := h[7] + dl; h[7] := Band(lo, 65535); h[6] := Band(h[6] + dh + lo div 65536, 65535);
+		lo := h[9] + el; h[9] := Band(lo, 65535); h[8] := Band(h[8] + eh + lo div 65536, 65535);
+		true;
+	end,
+
+	// Key and message are arrays of byte values; returns 20 byte values.
 	Hmac: func(key, message)
 	begin
 		if Length(key) > 64 then key := self:Sha1(key);
@@ -398,9 +500,8 @@ ProxLogic := {
 		self:Sha1(outer);
 	end,
 
-	// A string as byte values for the hash, the same on the Newton and on the proxy
-	// whatever happens to its characters on the way: control characters are left out, and
-	// anything outside plain ASCII counts as a question mark.
+	// Must give the same bytes as the proxy: control characters left out, anything
+	// outside plain ASCII as a question mark.
 	PlainBytes: func(str)
 	begin
 		local out := [];
@@ -411,8 +512,7 @@ ProxLogic := {
 		out;
 	end,
 
-	// The key as it is used: its letters and digits only, in lower case, so that spacing,
-	// dashes and capitals do not matter when it is written in by hand.
+	// Letters and digits only, lower case: spacing, dashes and capitals do not matter.
 	KeyBytes: func(str)
 	begin
 		local out := [];
@@ -432,22 +532,55 @@ ProxLogic := {
 		out;
 	end,
 
-	// What one side sends to prove it knows the key: who is speaking, both sides' random
-	// values, and for the Newton the request itself, under the key.
+	// HMAC under the key of: who is speaking, both sides' random values and, for the
+	// Newton, the request.
 	Tag: func(key, who, mine, theirs, request)
 		self:HexOf(self:Hmac(self:KeyBytes(key),
 			self:PlainBytes(who & " " & mine & " " & theirs & (if request then " " & request else "")))),
 
-	// Four hex digits of a number.
+	// The proxy's tag on a reply: HMAC-SHA1 over the reply's bytes, then "reply", both
+	// random values, the reply's length as eight digits and the request. data is a binary
+	// object. The reply's bytes come first so they fall on whole blocks after the key's.
+	// The fixed-width length keeps where they end from being in doubt.
+	ReplyTag: func(key, mine, theirs, request, data)
+	begin
+		local k := self:KeyBytes(key);
+		if Length(k) > 64 then k := self:Sha1(k);
+		local inner := Array(64, 0);
+		local outer := Array(84, 0);
+		for i := 0 to 63 do begin
+			local c := if i < Length(k) then k[i] else 0;
+			inner[i] := Bxor(c, 54);
+			outer[i] := Bxor(c, 92);
+		end;
+		local h := self:Sha1Start();
+		self:Sha1Bytes(h, inner);
+		local n := Length(data);
+		local whole := n div 64;
+		self:Sha1Blocks(h, data, 0, whole);
+		local tail := [];
+		for i := whole * 64 to n - 1 do AddArraySlot(tail, ExtractByte(data, i));
+		local digits := "" & n;
+		while StrLen(digits) < 8 do digits := "0" & digits;
+		local words := self:PlainBytes("reply " & mine & " " & theirs & " " & digits & " " & request);
+		foreach c in words do AddArraySlot(tail, c);
+		local digest := self:Sha1Pad(h, tail, 64 + n + Length(words));
+		for i := 0 to 19 do outer[64 + i] := digest[i];
+		self:HexOf(self:Sha1(outer));
+	end,
+
+	// Must never repeat: opens (kept in Prefs) and the count of requests since see to
+	// that; a and b are hard to guess.
+	Nonce: func(opens, count, a, b)
+		self:Hex4(opens) & self:Hex4(count) & self:Hex4(a) & self:Hex4(b),
+
 	Hex4: func(n)
 		self:Hex2(Band(n div 256, 255)) & self:Hex2(Band(n, 255)),
 
-	// Whether two sizes are within a few pixels of each other.
 	Near: func(a, b, slack)
 		a - b <= slack and b - a <= slack,
 
-	// Where a table's column lines go: one more position than there are columns.
-	// Shares are thousandths of the width; the last line is always at the right edge.
+	// One more edge than columns. Shares are thousandths of the width; the last edge is right.
 	ColumnEdges: func(shares, left, right)
 	begin
 		local count := Length(shares);
@@ -461,8 +594,8 @@ ProxLogic := {
 		out;
 	end,
 
-	// In scroll mode: whether to fetch the part after (direction 1) or before (-1) the ones
-	// on screen, because less than a screenful is left that way.
+	// Scroll mode: fetch the part after (direction 1) or before (-1) when less than a
+	// screenful is left that way.
 	WantsMore: func(origin, direction, viewHeight, pageHeight)
 		if direction > 0 then pageHeight - (origin + viewHeight) < viewHeight
 		else origin < viewHeight,
@@ -473,7 +606,7 @@ ProxLogic := {
 		else
 			page.title,
 
-	// How far to scroll: nearly a screenful, kept inside the page.
+	// Nearly a screenful, kept inside the page.
 	ScrollTo: func(origin, direction, viewHeight, pageHeight)
 	begin
 		local limit := pageHeight - viewHeight;
@@ -484,7 +617,6 @@ ProxLogic := {
 		y;
 	end,
 
-	// A byte as two hex digits, for the log.
 	Hex2: func(n)
 	begin
 		local digits := "0123456789ABCDEF";

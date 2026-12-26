@@ -1,6 +1,5 @@
-// Build-time functions that Einstein's Toolkit adds to newt64 in C++ and that
-// plain newt64 lacks. Ported from Einstein's Toolkit/TToolkitScriptExt.cpp
-// (NSAddStepForm, NSStepDeclare) so newton-build.sh builds the same scripts.
+// Build-time functions plain newt64 lacks, ported from Einstein's
+// Toolkit/TToolkitScriptExt.cpp (NSAddStepForm, NSStepDeclare).
 // Not ported: MakeIconFromFile, MakeBinaryFromString, MakeBinaryFromARM,
 // MakeBinaryFromARMFile, PatchFileFromARM.
 

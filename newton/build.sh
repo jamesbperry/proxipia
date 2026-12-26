@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Proxipia Newton package: joins src/logic.ns, src/mascot.ns and src/app.ns into
+# Build the Proxipia Newton package: joins src/logic.ns, src/native.ns, src/mascot.ns and src/app.ns into
 # build/Proxipia.ns (which Einstein's Toolkit can also open), then makes build/Proxipia.pkg.
 # Usage: newton/build.sh [out.pkg]
 set -euo pipefail
@@ -23,7 +23,7 @@ case "$probe" in *"// NIL"*) ;; *)
     echo "This newt64 lacks the if-without-else fix; packages it builds fail on a Newton." >&2
     exit 1 ;;
 esac
-cat "$here/src/logic.ns" "$here/src/mascot.ns" "$here/src/app.ns" > "$here/build/Proxipia.ns"
+cat "$here/src/logic.ns" "$here/src/native.ns" "$here/src/mascot.ns" "$here/src/app.ns" > "$here/build/Proxipia.ns"
 pkg="${1:-$here/build/Proxipia.pkg}"
 out="$("$here/../tools/newton-build.sh" "$here/build/Proxipia.ns" "$pkg" 2>&1 || true)"
 echo "$out"

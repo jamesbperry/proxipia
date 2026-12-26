@@ -24,6 +24,15 @@ object ProxyPath {
         return "/${scheme.lowercase()}/$host$tail"
     }
 
+    // Drops the part after # where it only names a place in the page (#history). It stays
+    // where a page reads it as its address (#year=2026&book=174, #/inbox, #!/a).
+    fun withoutAnchor(url: String): String {
+        val at = url.indexOf('#')
+        if (at < 0) return url
+        val fragment = url.substring(at + 1)
+        return if (fragment.startsWith("/") || fragment.startsWith("!") || '=' in fragment) url else url.substring(0, at)
+    }
+
     fun resolveInput(text: String): String {
         val t = text.trim()
         return when {

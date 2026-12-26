@@ -1,6 +1,5 @@
-// A probe app for a real Newton or Einstein: runs small pieces of NewtonScript one at a
-// time and lists which ones fail there. Built by newton/build.sh with src/logic.ns in front.
-// Used to find constructs that newt64 compiles in a way the Newton does not accept.
+// Probe app for a Newton or Einstein: lists which small pieces of NewtonScript fail there
+// (what newt64 compiles in a way the Newton does not accept). Built with src/logic.ns in front.
 
 kAppName := "ProxProbe:TRH";
 kAppSymbol := '|ProxProbe:TRH|;

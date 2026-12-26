@@ -12,13 +12,13 @@ import java.net.URLDecoder
 import java.util.Collections
 import kotlin.concurrent.thread
 
-// The Newton app's requests, one text line each. The answer is a byte count as eight
-// decimal digits, then that many bytes holding one streamed frame, sent 2048 bytes at a
-// time: the app sends a "+" line for each further piece.
+// The Newton app's requests, one text line each. Reply: a byte count as eight decimal
+// digits, then that many bytes of one streamed frame, 2048 at a time: the app sends a
+// "+" line for each further piece.
 //   go PART TEXT     a page; TEXT is an address, search words, or a proxipia: link
 //   edit PART URL    the same page in clean-up mode
 //   img WIDTH URL    a picture as a Newton bitmap; WIDTH may be WIDTH,GAMMA with the
-//                    gamma in tenths (10 to 20) to lift its mid-tones by
+//                    gamma in tenths (10 to 20)
 class NewtonService(
     private val config: Config,
     private val renderer: Renderer,
@@ -65,9 +65,9 @@ class NewtonService(
         return page(back, edit = true, part = 1)
     }
 
-    // Part 0 asks for the page afresh and takes its opening alone if it has one (see
-    // NewtonPage.leadFrame); the part 1 that follows an opening comes from the same reading
-    // of the page. Any other part 1 reads the page afresh, as reloading it should.
+    // Part 0 reads the page afresh and replies with its opening alone if it has one
+    // (NewtonPage.leadFrame); the part 1 after an opening reuses that reading. Any other
+    // part 1 reads the page afresh.
     private suspend fun page(target: String, edit: Boolean, part: Int): Map<String, Any?> {
         val key = "$edit $target"
         if (part > 1 || (part == 1 && leads.remove(key))) pages[key]?.let { return it.toFrame(part) }
@@ -153,7 +153,11 @@ class NewtonServer(
                     val head = bytes.take(16).joinToString(" ") { b -> "%02X".format(b.toInt() and 0xFF) }
                     val tail = bytes.takeLast(8).joinToString(" ") { b -> "%02X".format(b.toInt() and 0xFF) }
                     log.info("newton reply: ${bytes.size} bytes after ${System.currentTimeMillis() - started} ms, $kind; first bytes $head; last bytes $tail")
-                    val (sent, next) = send(bytes, input, output)
+                    // The reply to an "auth" request carries a tag of its own.
+                    val tag = if (received.startsWith("auth ")) {
+                        handshake.replyTag(received.removePrefix("auth ").substringAfter(' ', ""), bytes)
+                    } else null
+                    val (sent, next) = send(bytes, input, output, tag)
                     log.info("newton reply: sent $sent of ${bytes.size} bytes in ${System.currentTimeMillis() - started} ms" + if (sent < bytes.size) ", not finished" else "")
                     if (sent < bytes.size && next == null) break
                     pending = next
@@ -166,11 +170,9 @@ class NewtonServer(
 
     companion object {
         const val IDLE_MILLIS = 10 * 60 * 1000
-        // How much the app asked for a picture's mid-tones to be lifted, from the tenths it
-        // sent: 10 (not at all) to 20. An app that sends none gets the middle.
+        // Mid-tone lift in tenths, 10 (none) to 20: what an app that sends none gets.
         const val DEFAULT_GAMMA_TENTHS = 15
-        // What to tell the reader when a page could not be read. The browser's own report
-        // begins "Error {"; what matters in it is the net::ERR_ code and the address.
+        // The browser's report begins "Error {"; only its net::ERR_ code and address matter.
         fun failure(message: String): String {
             val net = Regex("""net::ERR_([A-Z_]+) at (\S+)""").find(message)
                 ?: return message.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && it != "Error {" }
@@ -190,8 +192,7 @@ class NewtonServer(
 
         const val REFUSED = "This proxy asks for a key, and the request did not have the right one. Write the proxy's key in Prefs."
 
-        // The request a received line stands for, or null if it must be refused:
-        // "auth TAG REQUEST" with a tag that proves the key, or with no key any request.
+        // Null to refuse. With a key, only "auth TAG REQUEST" with a tag that proves it passes.
         fun request(received: String, handshake: Handshake, keyed: Boolean): String? {
             if (received.startsWith("auth ")) {
                 val tag = received.removePrefix("auth ").substringBefore(' ')
@@ -202,20 +203,20 @@ class NewtonServer(
         }
         const val MAX_LINE = 4096
 
-        // A fixed-size header, so the Newton reads every part of the reply by byte count.
-        // Reading the length as a text line there lost bytes that arrived behind it.
+        // Fixed width, so the Newton reads the whole reply by byte count: reading the length
+        // as a text line there lost bytes that arrived behind it.
         const val HEADER_DIGITS = 8
 
-// The reply goes out a piece at a time, and the app asks for each further piece
-        // with a "+" line. A whole picture sent at once stalled short of its end in the
-        // Einstein emulator. The app counts on this size (kChunkBytes in app.ns).
+        // A whole picture sent at once stalled short of its end in Einstein, so the app asks
+        // for each further piece with a "+" line. Must equal kChunkBytes in app.ns.
         const val CHUNK_BYTES = 2048
         const val MORE = "+"
 
-        // Sends one reply. Returns how many of its bytes went out, and the line that ended
-        // the sending early if the app asked for something else instead of the rest.
-        fun send(bytes: ByteArray, input: InputStream, output: java.io.OutputStream): Pair<Int, String?> {
-            output.write(bytes.size.toString().padStart(HEADER_DIGITS, '0').toByteArray(Charsets.US_ASCII))
+        // Returns the bytes sent, and the line that ended sending early if the app asked for
+        // something else. With a tag (SharedKey.replyTag, 40 hex digits) the header is length
+        // then tag; the app checks it before reading anything in the bytes.
+        fun send(bytes: ByteArray, input: InputStream, output: java.io.OutputStream, tag: String? = null): Pair<Int, String?> {
+            output.write((bytes.size.toString().padStart(HEADER_DIGITS, '0') + tag.orEmpty()).toByteArray(Charsets.US_ASCII))
             var sent = 0
             while (true) {
                 val n = minOf(CHUNK_BYTES, bytes.size - sent)

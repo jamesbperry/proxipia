@@ -1,13 +1,11 @@
-// A probe, not a site script: bin/site-probe hands it to the proxy for one page and prints
-// what it returns. It describes the page's structure so a site script can
-// be written against it. SELECTOR and COUNT are filled in by bin/site-probe.
+// A probe, not a site script: bin/site-probe fills in SELECTOR and COUNT, runs it on one
+// page and prints what it returns.
 async (h) => {
   const SELECTOR = "__SELECTOR__", COUNT = __COUNT__, UP = __UP__;
   const lines = [];
   const say = s => lines.push(s);
   const short = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
-  // Class names that say nothing about what an element is: made by a build (css-1x2y3z), or
-  // utility classes that only style it (mx-auto, md:flex, text-gray-100, relative).
+  // Class names that say nothing: made by a build (css-1x2y3z), or utilities that only style.
   const UTILITY = /^-?(m|p)[xytblrse]?-|^(text|bg|font|flex|grid|gap|col|row|order|w|h|min|max|size|top|left|right|bottom|inset|z|leading|tracking|rounded|border|shadow|opacity|overflow|items|justify|content|self|place|space|divide|ring|transition|duration|ease|cursor|object|aspect|line-clamp|basis|grow|shrink|whitespace|break|align|float|clear|list|outline|fill|stroke|translate|scale|rotate|origin|animate|select|pointer-events|decoration|underline|sr|d|display|position|visibility)(-|$)|^(relative|absolute|fixed|sticky|static|block|inline|inline-block|inline-flex|hidden|visible|invisible|container|group|peer|uppercase|lowercase|capitalize|italic|truncate|antialiased|clearfix|row|col|active|show|fade|open|closed)$/;
   const hashed = c => /[:\/\[\]!]/.test(c) || UTILITY.test(c) || /^(css|sc|jsx|svelte)-|^_|__[A-Za-z0-9_-]{5,}$|^[a-z]{1,3}-?[0-9]/.test(c) || (/[0-9]/.test(c) && /^[A-Za-z0-9]{6,12}$/.test(c));
   const name = el => {
@@ -57,8 +55,7 @@ async (h) => {
   } else {
     const els = all('*');
     say('ELEMENTS ' + els.length + ', text ' + document.body.innerText.length + ' chars, height ' + document.documentElement.scrollHeight);
-    // What repeats: links with a headline's worth of text, grouped by where they sit. The
-    // biggest groups are the page's stories, rows or posts; "card" is the box around one.
+    // What repeats: headline-length links, grouped by where they sit; "card" is the box around one.
     const sel = el => { let s = el.tagName.toLowerCase(); const t = el.getAttribute('data-testid') || el.getAttribute('data-test-id'); if (t) return s + '[data-testid="' + t + '"]'; const c = [...el.classList].filter(c => !hashed(c))[0]; return c ? s + '.' + c : s; };
     const sig = a => { const p = []; for (let e = a; e && e !== document.body && p.length < 3; e = e.parentElement || e.getRootNode().host) p.unshift(sel(e)); return p.join(' > '); };
     const heads = all('a[href]').filter(a => h.shown(a) && h.text(a).length >= 25 && h.text(a).length <= 220);
@@ -77,21 +74,19 @@ async (h) => {
       while (card.parentElement && card.parentElement !== document.body && ![...card.parentElement.querySelectorAll('a[href]')].some(x => x !== list[0] && set.has(x))) card = card.parentElement;
       say('  ' + list.length + ' x ' + g + '\n      "' + short(h.text(list[0]), 60) + '"\n      card: ' + name(card) + ' (' + holds(card, list[0]) + ')');
     });
-    // Rows: children of one parent that are built alike and hold text (posts, comments,
-    // results), whether or not they are links.
+    // Rows: children of one parent built alike that hold text, links or not.
     const rows = [];
     for (const parent of els) { if (parent.children.length < 5) continue; const by = {};
       for (const k of parent.children) if (!/^(SCRIPT|STYLE|BR|OPTION|LI)$/.test(k.tagName)) (by[sel(k)] = by[sel(k)] || []).push(k);
       for (const [k, list] of Object.entries(by)) { if (list.length < 5) continue; const chars = list.slice(0, 40).reduce((n, e) => n + h.text(e).length, 0) / Math.min(40, list.length); if (chars >= 40) rows.push([list.length * Math.min(chars, 400), list.length + ' x ' + k + ' in ' + path(parent) + '  (about ' + Math.round(chars) + ' chars each)']); } }
     say('ROWS (children of one parent built alike)');
     rows.sort((a, b) => b[0] - a[0]).slice(0, 5).forEach(r => say('  ' + r[1]));
-    // Where running text is: the elements that hold the most paragraphs directly.
     const homes = new Map();
     for (const p of all('p')) if (h.shown(p) && h.text(p).length > 80) { const k = p.parentElement; const v = homes.get(k) || [0, 0]; v[0]++; v[1] += h.text(p).length; homes.set(k, v); }
     say('RUNNING TEXT (elements holding paragraphs)');
     [...homes.entries()].sort((a, b) => b[1][1] - a[1][1]).slice(0, 4).forEach(([el, v]) => say('  ' + v[0] + ' paragraphs, ' + v[1] + ' chars: ' + path(el)));
     if (!homes.size) say('  none');
-    // What a reader gets by scrolling: content that loads late.
+    // Content that loads late.
     const before = [els.length, heads.length, document.documentElement.scrollHeight];
     await h.scrolled(12);
     const els2 = all('*'), heads2 = all('a[href]').filter(a => h.shown(a) && h.text(a).length >= 25 && h.text(a).length <= 220);

@@ -1,0 +1,294 @@
+diff --git a/app/TCLIApp.cpp b/app/TCLIApp.cpp
+index c71e9ea..53d55eb 100644
+--- a/app/TCLIApp.cpp
++++ b/app/TCLIApp.cpp
+@@ -38,7 +38,9 @@
+ #include <sys/time.h>
+ #include <sys/types.h>
+ #include <termios.h>
++#include <string>
+ #include <thread>
++#include <vector>
+ #include <unistd.h>
+ 
+ // Einstein
+@@ -60,6 +62,8 @@
+ #include "Emulator/Log/TBufferLog.h"
+ #include "Emulator/Log/TLog.h"
+ #include "Emulator/Network/TNetworkManager.h"
++#include "Emulator/Network/TUsermodeNetwork.h"
++#include "Emulator/Screen/TInputManager.h"
+ #include "Emulator/Platform/TPlatformManager.h"
+ #include "Emulator/Screen/TNullScreenManager.h"
+ #include "Emulator/Screen/TScreenManager.h"
+@@ -392,7 +396,13 @@ TCLIApp::Run(int argc, char* argv[])
+ 		::exit(1);
+ 	}
+ 	mEmulator = new TEmulator(mROMImage, theFlashPath,
+-		std::move(mSoundManager), mScreenManager, std::make_unique<TNullNetworkManager>(), ramSize << 16);
++		std::move(mSoundManager), mScreenManager,
++#if HAVE_SOCKETS
++		std::unique_ptr<TNetworkManager>(std::make_unique<TUsermodeNetwork>()),
++#else
++		std::unique_ptr<TNetworkManager>(std::make_unique<TNullNetworkManager>()),
++#endif
++		ramSize << 16);
+ 
+ 	mPlatformManager = mEmulator->GetPlatformManager();
+ 	mNextStopCount = mEmulator->GetStopCount();
+@@ -865,12 +875,78 @@ TCLIApp::ExecuteCommand(const char* inCommand)
+ 	if (::strcmp(inCommand, "help") == 0)
+ 	{
+ 		PrintHelp();
+-	} else if (::sscanf(inCommand, "install %s", theArg) == 1)
++	} else if (::sscanf(inCommand, "install %2047[^\n]", theArg) == 1)
+ 	{
+ 		mPlatformManager->InstallPackage(theArg);
+-	} else if (::sscanf(inCommand, "ns %s", theArg) == 1)
++		PrintLine("ok install");
++	} else if (::strncmp(inCommand, "ns ", 3) == 0)
++	{
++		// The whole rest of the line is the script (it may hold spaces).
++		mPlatformManager->EvalNewtonScript(inCommand + 3);
++		PrintLine("ok ns");
++	} else if (::sscanf(inCommand, "screenshot %2047[^\n]", theArg) == 1)
++	{
++		PrintLine(WriteScreenshot(theArg) ? "ok screenshot" : "error screenshot");
++	} else if (::strncmp(inCommand, "tap ", 4) == 0)
++	{
++		// tap X Y [MILLISECONDS]: pen down at a point, held, then up.
++		int x = 0, y = 0, ms = 120;
++		if (::sscanf(inCommand, "tap %d %d %d", &x, &y, &ms) >= 2)
++		{
++			PenStroke(x, y, x, y, ms);
++			PrintLine("ok tap");
++		} else
++		{
++			PrintLine("error tap");
++		}
++	} else if (::strncmp(inCommand, "drag ", 5) == 0)
++	{
++		// drag X1 Y1 X2 Y2 [MILLISECONDS]: pen down, moved in a line, then up.
++		int x1 = 0, y1 = 0, x2 = 0, y2 = 0, ms = 400;
++		if (::sscanf(inCommand, "drag %d %d %d %d %d", &x1, &y1, &x2, &y2, &ms) >= 4)
++		{
++			PenStroke(x1, y1, x2, y2, ms);
++			PrintLine("ok drag");
++		} else
++		{
++			PrintLine("error drag");
++		}
++	} else if (::strncmp(inCommand, "keydown ", 8) == 0 || ::strncmp(inCommand, "keyup ", 6) == 0)
++	{
++		// keydown CODE, keyup CODE: hold and release a key, for Shift (56) and the like.
++		const bool down = (inCommand[3] == 'd');
++		int code = 0;
++		if (::sscanf(inCommand + (down ? 8 : 6), "%i", &code) == 1 && mEmulator->GetInputManager())
++		{
++			if (down)
++				mEmulator->GetInputManager()->KeyDown((KUInt8) code);
++			else
++				mEmulator->GetInputManager()->KeyUp((KUInt8) code);
++			std::this_thread::sleep_for(std::chrono::milliseconds(40));
++			PrintLine(down ? "ok keydown" : "ok keyup");
++		} else
++		{
++			PrintLine("error keydown/keyup");
++		}
++	} else if (::strncmp(inCommand, "key ", 4) == 0)
+ 	{
+-		mPlatformManager->EvalNewtonScript(theArg);
++		// key CODE: press and release one key (Newton key code).
++		int code = 0;
++		if (::sscanf(inCommand, "key %i", &code) == 1 && mEmulator->GetInputManager())
++		{
++			mEmulator->GetInputManager()->KeyDown((KUInt8) code);
++			std::this_thread::sleep_for(std::chrono::milliseconds(60));
++			mEmulator->GetInputManager()->KeyUp((KUInt8) code);
++			PrintLine("ok key");
++		} else
++		{
++			PrintLine("error key");
++		}
++	} else if (::strcmp(inCommand, "netcard") == 0)
++	{
++		// Insert the network card (or take it out if one is in the slot).
++		mPlatformManager->SendNetworkCardEvent();
++		PrintLine("ok netcard");
+ 	} else if (::strcmp(inCommand, "power") == 0)
+ 	{
+ 		mPlatformManager->SendPowerSwitchEvent();
+@@ -937,6 +1013,138 @@ TCLIApp::ExecuteCommand(const char* inCommand)
+ 	return knownCommand;
+ }
+ 
++// -------------------------------------------------------------------------- //
++// PenStroke( int, int, int, int, int )
++// -------------------------------------------------------------------------- //
++void
++TCLIApp::PenStroke(int inX1, int inY1, int inX2, int inY2, int inMilliseconds)
++{
++	TInputManager* input = mEmulator->GetInputManager();
++	if (input == nullptr)
++	{
++		return;
++	}
++	// The tablet expects a fresh sample every few milliseconds while the pen
++	// is down, as a real digitizer sends them.
++	const int kStepMs = 12;
++	int steps = std::max(2, inMilliseconds / kStepMs);
++	for (int i = 0; i <= steps; i++)
++	{
++		int x = inX1 + (inX2 - inX1) * i / steps;
++		int y = inY1 + (inY2 - inY1) * i / steps;
++		input->PenDown((KUInt16) x, (KUInt16) y);
++		std::this_thread::sleep_for(std::chrono::milliseconds(kStepMs));
++	}
++	// Rest at the end point, so a drag does not end as a flick.
++	for (int i = 0; i < 6 && (inX1 != inX2 || inY1 != inY2); i++)
++	{
++		input->PenDown((KUInt16) inX2, (KUInt16) inY2);
++		std::this_thread::sleep_for(std::chrono::milliseconds(kStepMs));
++	}
++	input->PenUp();
++}
++
++// -------------------------------------------------------------------------- //
++// WriteScreenshot( const char* )
++// -------------------------------------------------------------------------- //
++bool
++TCLIApp::WriteScreenshot(const char* inPath)
++{
++	// Writes the Newton's screen as an 8-bit gray PNG, using stored (not
++	// compressed) deflate blocks so that no library is needed.
++	if (mScreenManager == nullptr || mScreenManager->GetScreenBuffer() == nullptr)
++	{
++		return false;
++	}
++	const KUInt32 w = mScreenManager->GetScreenWidth();
++	const KUInt32 h = mScreenManager->GetScreenHeight();
++	const KUInt8* src = mScreenManager->GetScreenBuffer();
++	const KUInt32 srcRowBytes = w * TScreenManager::kBitsPerPixel / 8;
++
++	std::vector<KUInt8> raw;
++	raw.reserve((size_t) (w + 1) * h);
++	for (KUInt32 y = 0; y < h; y++)
++	{
++		raw.push_back(0); // filter: none
++		const KUInt8* row = src + (size_t) y * srcRowBytes;
++		for (KUInt32 x = 0; x < w; x++)
++		{
++			KUInt8 nibble = (x & 1) ? (row[x / 2] & 0x0F) : (row[x / 2] >> 4);
++			raw.push_back((KUInt8) (nibble * 17));
++		}
++	}
++
++	static KUInt32 crcTable[256];
++	static bool crcReady = false;
++	if (!crcReady)
++	{
++		for (KUInt32 n = 0; n < 256; n++)
++		{
++			KUInt32 c = n;
++			for (int k = 0; k < 8; k++)
++				c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
++			crcTable[n] = c;
++		}
++		crcReady = true;
++	}
++	auto put32 = [](std::vector<KUInt8>& v, KUInt32 x) {
++		v.push_back((KUInt8) (x >> 24));
++		v.push_back((KUInt8) (x >> 16));
++		v.push_back((KUInt8) (x >> 8));
++		v.push_back((KUInt8) x);
++	};
++	std::vector<KUInt8> png = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
++	auto chunk = [&](const char* type, const std::vector<KUInt8>& data) {
++		put32(png, (KUInt32) data.size());
++		size_t start = png.size();
++		png.insert(png.end(), type, type + 4);
++		png.insert(png.end(), data.begin(), data.end());
++		KUInt32 c = 0xFFFFFFFFu;
++		for (size_t i = start; i < png.size(); i++)
++			c = crcTable[(c ^ png[i]) & 0xFF] ^ (c >> 8);
++		put32(png, c ^ 0xFFFFFFFFu);
++	};
++	std::vector<KUInt8> ihdr;
++	put32(ihdr, w);
++	put32(ihdr, h);
++	ihdr.insert(ihdr.end(), { 8, 0, 0, 0, 0 }); // 8 bits, gray
++	chunk("IHDR", ihdr);
++
++	std::vector<KUInt8> idat = { 0x78, 0x01 };
++	KUInt32 a = 1, b = 0;
++	for (KUInt8 v : raw)
++	{
++		a = (a + v) % 65521;
++		b = (b + a) % 65521;
++	}
++	size_t pos = 0;
++	while (pos < raw.size())
++	{
++		size_t n = std::min<size_t>(65535, raw.size() - pos);
++		idat.push_back((pos + n == raw.size()) ? 1 : 0);
++		idat.push_back((KUInt8) (n & 0xFF));
++		idat.push_back((KUInt8) (n >> 8));
++		idat.push_back((KUInt8) (~n & 0xFF));
++		idat.push_back((KUInt8) ((~n >> 8) & 0xFF));
++		idat.insert(idat.end(), raw.begin() + pos, raw.begin() + pos + n);
++		pos += n;
++	}
++	put32(idat, (b << 16) | a);
++	chunk("IDAT", idat);
++	chunk("IEND", {});
++
++	// Written beside the target and renamed, so a reader never sees half a file.
++	std::string tmp = std::string(inPath) + ".part";
++	FILE* f = ::fopen(tmp.c_str(), "wb");
++	if (f == nullptr)
++	{
++		return false;
++	}
++	bool ok = ::fwrite(png.data(), 1, png.size(), f) == png.size();
++	ok = (::fclose(f) == 0) && ok;
++	return ok && ::rename(tmp.c_str(), inPath) == 0;
++}
++
+ // -------------------------------------------------------------------------- //
+ // PrintHelp( void )
+ // -------------------------------------------------------------------------- //
+@@ -948,6 +1156,13 @@ TCLIApp::PrintHelp(void)
+ 	PrintLine("power              press the power button");
+ 	PrintLine("backlight          press the power button (long)");
+ 	PrintLine("ns command         compile and execute NewtonScript command");
++	PrintLine("netcard            insert or remove the network card");
++	PrintLine("screenshot path    write the screen to a PNG file");
++	PrintLine("tap x y [ms]       tap the pen at a point");
++	PrintLine("drag x1 y1 x2 y2 [ms]  drag the pen in a line");
++	PrintLine("key code           press and release a key");
++	PrintLine("keydown code       hold a key down (56 is Shift)");
++	PrintLine("keyup code         release a held key");
+ 	PrintLine("save path          save state to file");
+ 	if (mMonitor)
+ 	{
+diff --git a/app/TCLIApp.h b/app/TCLIApp.h
+index 26564b0..e88af9a 100644
+--- a/app/TCLIApp.h
++++ b/app/TCLIApp.h
+@@ -154,6 +154,16 @@ private:
+ 	///
+ 	bool ExecuteCommand(const char* inCommand);
+ 
++	///
++	/// Pen down at one point, moved in a line to another, then up.
++	///
++	void PenStroke(int inX1, int inY1, int inX2, int inY2, int inMilliseconds);
++
++	///
++	/// Write the screen as a gray PNG.
++	///
++	bool WriteScreenshot(const char* inPath);
++
+ 	///
+ 	/// Affiche l'aide (du menu)
+ 	///

@@ -186,6 +186,14 @@ class NewtonPageTest {
     @Test fun repliesStartWithTheirLength() =
         assertEquals(listOf(48, 48, 48, 48, 48, 48, 48, 51, 2, 10, 9), java.io.ByteArrayOutputStream().also { NewtonServer.send(byteArrayOf(2, 10, 9), "".byteInputStream(), it) }.toByteArray().map { it.toInt() })
 
+    @Test fun linksInsideAnApplicationKeepWhatFollowsTheHash() {
+        // A page that redraws itself by the part after #: each such link is another page.
+        val html = "<p><a href=\"https://example.com/app/#year=2026&book=1\">one</a> <a href=\"https://example.com/app/#year=2026&book=2\">two</a> " +
+            "<a href=\"https://example.com/app/#top\">top</a></p>"
+        val p = NewtonPage.from("T", "https://example.com/app/#year=2026&book=1", html)
+        assertEquals(listOf("https://example.com/app/#year=2026&book=2", "https://example.com/app/"), p.hrefs)
+    }
+
     @Test fun linksToThePageItselfAreDropped() {
         val p = page("""<p><a href="https://example.com/a#note">[1]</a> <a href="https://example.com/b">b</a></p>""")
         assertEquals(listOf("https://example.com/b"), p.hrefs)
@@ -215,8 +223,7 @@ class NewtonPageTest {
         // Part 1 still begins with the same blocks.
         val first = page("$logo<h1>Head</h1>$photo$text").toFrame(1)["blocks"] as List<*>
         assertEquals(blocks, first.take(3))
-        // No opening when there is no photograph, only a nameplate, a photograph far down,
-        // or little after it.
+        // No opening: no photograph, only a nameplate, a photograph far down, or little after it.
         assertEquals(null, page("<h1>Head</h1>$text").leadFrame())
         assertEquals(null, page("$logo<h1>Head</h1>$text").leadFrame())
         assertEquals(null, page("<h1>Head</h1>$text$photo$text").leadFrame())

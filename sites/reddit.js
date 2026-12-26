@@ -1,7 +1,5 @@
-// Reddit: a community as a feed of posts (title, who and when, the picture, the opening of
-// the text), and a post as its title, pictures and text with the comments under it, replies
-// set in from the comment they answer. Any community, not one in particular. The general
-// extraction takes the rest (the home feed, search, user pages).
+// Reddit: any community's feed, and a post with its comments; the general extraction takes
+// the rest (the home feed, search, user pages).
 //
 // @match ^https://www\.reddit\.com/r/[^/]+/?(\?.*)?$
 // @match ^https://www\.reddit\.com/r/[^/]+/(hot|new|top|rising|best)/?(\?.*)?$
@@ -16,7 +14,6 @@ async (h) => {
   const plural = (n, word) => h.count(n) + ' ' + word + (+n === 1 ? '' : 's');
   const facts = parts => parts.filter(Boolean).join(' \u00b7 ');
 
-  // Who posted, how long ago, and how it has been received.
   const credit = post => facts([
     'u/' + post.getAttribute('author'),
     h.ago(post.getAttribute('created-timestamp')),
@@ -24,8 +21,8 @@ async (h) => {
     plural(post.getAttribute('comment-count') || 0, 'comment'),
   ]);
 
-  // A post's pictures, largest first seen, each once. Reddit loads them as the reader
-  // scrolls, so one not yet loaded is taken from where the page says it will come from.
+  // Each picture once. Reddit loads them on scrolling, so one not yet loaded is taken from
+  // where the page says it will come from.
   const pictures = (post, most) => {
     const media = post.querySelector('[slot="post-media-container"]');
     if (!media) return [];
@@ -45,7 +42,7 @@ async (h) => {
     return found;
   };
 
-  // How a post's text opens: the feed shows a few lines, not the whole.
+  // The feed shows a few lines, not the whole.
   const opening = el => {
     const text = h.text(el);
     return text ? '<p>' + h.esc(text.length > 280 ? text.slice(0, 280).replace(/\s+\S*$/, '') + '\u2026' : text) + '</p>' : '';
@@ -76,7 +73,6 @@ async (h) => {
       const more = post.querySelectorAll('gallery-carousel li').length;
       page.add(opening(post.querySelector('[slot="text-body"] [id$="-post-rtjson-content"], [slot="text-body"]')));
       if (kind === 'crosspost') {
-        // The post it was carried over from: where, its own title, and how it opens.
         const from = post.querySelector('[slot="post-media-container"] a[href*="/comments/"]');
         const sub = from && (/\/(r\/[^/]+)\//.exec(from.getAttribute('href')) || [])[1];
         const theirs = from ? h.text(from) : '';
@@ -129,7 +125,6 @@ async (h) => {
         page.add('<p>' + line + '</p>');
         page.add(said);
       } else {
-        // A reply: set in, under the comment it answers.
         page.add('<blockquote>' + line + '</blockquote>');
         page.add(String(said).replace(/<(\/?)(p|h3|li)>/g, '<$1blockquote>').replace(/<\/?[uo]l>/g, ''));
       }

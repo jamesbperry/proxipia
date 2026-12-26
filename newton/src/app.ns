@@ -1,28 +1,25 @@
-// Proxipia for Newton: a browser for the Proxipia proxy's Newton port.
-// Einstein Toolkit format. build.sh puts logic.ns in front of this file.
-//
-// The proxy does the hard part. This app sends one text line per request and gets back a
-// byte count as eight digits, then that many bytes of Newton Streamed Object Format.
+// Browser for the Proxipia proxy's Newton port. Einstein Toolkit format; build.sh puts
+// logic.ns in front. One text line per request; the reply is an eight-digit byte count,
+// then that many bytes of Newton Streamed Object Format.
 
 kAppName := "Proxipia:TRH";
 kAppSymbol := '|Proxipia:TRH|;
 kAppLabel := "Proxipia";
 
-// kAppSymbol is a build-time variable and does not exist on the Newton,
-// so code that runs there uses this constant instead.
+// kAppSymbol exists only during the build; code on the Newton uses this.
 constant kPrefsSymbol := '|Proxipia:TRH|;
 constant kDefaultHome := "https://en.wikipedia.org/wiki/Apple_Newton";
-constant kDefaultHost := "127.0.0.1";   // Einstein reaches the Mac it runs on at this address
+constant kDefaultHost := "127.0.0.1";   // Einstein reaches its host at this address
 constant kDefaultPort := 8081;
 constant kHeaderBytes := 8;
 constant kHelloBytes := 56;          // the proxy's answer to hello: 16 hex digits and a 40-digit tag
+constant kTagBytes := 40;            // the tag in front of a reply to a request made with a key
 constant kChunkBytes := 2048;
 constant kMaxReplyBytes := 400000;
 constant kHistoryLimit := 30;
 constant kPageMargin := 4;
 constant kMaxPictureHeight := 360;   // the tallest picture the proxy sends (Images.kt)
-// vfFrameBlack + vfPen(1) + vfInset(1). vfPen and vfInset are build-time functions, so
-// code that runs on the Newton cannot call them.
+// vfFrameBlack + vfPen(1) + vfInset(1): vfPen and vfInset exist only during the build.
 constant kCellFormat := 65872;
 constant kWideColumn := 64;          // a column's width in a table too wide for the screen
 constant kFitColumns := 5;           // tables with more columns than this are wider than the screen
@@ -33,6 +30,7 @@ constant kCreepMillis := 700;        // how often the waiting bar creeps forward
 constant kSentPercent := 60;         // the bar when the request has been sent
 constant kReplyPercent := 88;        // the bar when the reply starts to arrive
 constant kMaxParts := 3;             // parts of a long page kept on screen in scroll mode
+constant kMaxKept := 1;              // pages left behind that are kept whole: the one before
 
 newt.theForm := {
 	_proto: protoApp,
@@ -41,8 +39,7 @@ newt.theForm := {
 	viewBounds: {left: 0, top: 0, right: 320, bottom: 434},
 
 	logic: ProxLogic,
-	// The mascot, and the two patterns that dim the page: drawn in erase mode, the black
-	// dots of a pattern turn what is under them white (a quarter of the dots, and half).
+	// Dim patterns, drawn in erase mode: black dots turn what is under them white (a quarter, a half).
 	mascot: ProxMascot,
 	dimLight: MakeBinaryFromHex("AA005500AA005500", 'pattern),
 	dimHeavy: MakeBinaryFromHex("AA55AA55AA55AA55", 'pattern),
@@ -56,6 +53,8 @@ newt.theForm := {
 	fShown: nil,        // the address bar's {secure, text}
 	fPagerShown: true,  // whether the < and > buttons are showing
 	fHistory: nil,
+	fKept: nil,         // the page left for this one, as it was left: {url, page, parts, x, y}
+	fBack: nil,         // true while the page on its way was asked for with Back
 	fBusy: nil,
 	fRestTries: 0,      // times the rest of a page has been asked for after its opening
 	fDimNext: nil,      // 'full when the next page load comes from the address editor
@@ -73,6 +72,9 @@ newt.theForm := {
 	fStage: "",         // how far the method run by Run has got, for its error report
 	fNonce: nil,        // this request's random value, when a key is set
 	fAuthLine: nil,     // the request with its proof of the key in front
+	fCount: 0,          // requests made with a key since the app was opened
+	fTheirs: nil,       // the proxy's random value for this request
+	fReplyTag: nil,     // the tag that came in front of the reply, to check it by
 	fLog: nil,          // what happened during the last request, one string per line
 
 	ViewSetupFormScript: func()
@@ -82,18 +84,24 @@ newt.theForm := {
 			right: b.appAreaLeft + b.appAreaWidth, bottom: b.appAreaTop + b.appAreaHeight};
 		self.fPrefs := GetAppPrefs(kPrefsSymbol,
 			{host: kDefaultHost, port: kDefaultPort, fontSize: 10, home: kDefaultHome});
-		// Preferences saved by an earlier version have no home page yet.
+		// Older prefs have no home page.
 		if not HasSlot(fPrefs, 'home) then fPrefs.home := kDefaultHome;
 		if not HasSlot(fPrefs, 'scroll) then fPrefs.scroll := true;
 		if not HasSlot(fPrefs, 'key) then fPrefs.key := "";
 		if not HasSlot(fPrefs, 'gamma) then fPrefs.gamma := 15;
 		if not HasSlot(fPrefs, 'drag) then fPrefs.drag := true;
 		if not HasSlot(fPrefs, 'favorites) then fPrefs.favorites := [];
+		// Counted and saved at every opening, so no random value sent to the proxy repeats
+		// (see SendHello and logic:Nonce).
+		fPrefs.opens := if HasSlot(fPrefs, 'opens) and fPrefs.opens then Band(fPrefs.opens + 1, 65535) else 1;
+		EntryChangeXmit(fPrefs, nil);
+		self.fCount := 0;
 		self.fAddress := "";
 		self.fShown := {secure: nil, text: ""};
 		self.fParts := [];
 		self.fPagerShown := true;
 		self.fHistory := [];
+		self.fKept := [];
 		self.fLog := [];
 		self.fBusy := nil;
 		self.fLinkID := nil;
@@ -101,7 +109,6 @@ newt.theForm := {
 		self.fPage := nil;
 	end,
 
-	// Opens the home page, once the views exist.
 	ViewSetupDoneScript: func()
 	begin
 		self:UpdatePager();
@@ -111,7 +118,7 @@ newt.theForm := {
 
 	GoHome: func()
 		if not fBusy and not fPage then begin
-			// Opening the app: nothing is on screen yet, so the mascot has it to itself.
+			// Nothing on screen yet: full dim, with the mascot.
 			fDimNext := 'full;
 			self:Go(fPrefs.home);
 		end,
@@ -145,7 +152,7 @@ newt.theForm := {
 		AddArraySlot(fLog, text);
 	end,
 
-	// The bytes of a binary object from offset on, in hex, at most count of them.
+	// Hex of at most count bytes of a binary object, from offset.
 	HexAt: func(data, offset, count)
 	begin
 		local out := "";
@@ -155,7 +162,6 @@ newt.theForm := {
 		out;
 	end,
 
-	// What an exception was, as text.
 	ExceptionText: func(exception)
 	begin
 		local out := "" & exception.name;
@@ -177,8 +183,7 @@ newt.theForm := {
 		out;
 	end,
 
-	// Runs one of the app's methods for a button or a tap. If it fails, says which method,
-	// how far it got (fStage) and what the error was, instead of the system's bare number.
+	// Runs a method for a button or tap; a failure reports the method, fStage and the error.
 	Run: func(message, args)
 	begin
 		fStage := "start";
@@ -199,8 +204,8 @@ newt.theForm := {
 	LogText: func()
 	begin
 		local out := "";
-		// A Newton line ends with a return; "\n" from this build tool is a line feed.
-		// Only the newest lines fit in the slip.
+		// A Newton line ends with a return; "\n" from the build tool is a line feed.
+		// Only the newest lines fit.
 		local first := Length(fLog) - kLogLinesShown;
 		if first < 0 then first := 0;
 		for i := first to Length(fLog) - 1 do out := out & fLog[i] & unicodeCR;
@@ -224,13 +229,14 @@ newt.theForm := {
 	Go: func(text)
 	begin
 		if self:Loading() then return nil;
+		fBack := nil;
 		self:SetAddress(text);
-		// Part 0: the page afresh, and only its opening if it has one (see Continue).
+		// Part 0: the page afresh, or only its opening (see Continue).
 		fRestTries := 0;
 		self:Fetch("go", 0, text, nil, nil);
 	end,
 
-	// The Go button: stops a page that is loading, loads the address again, or asks for one.
+	// Stops a loading page, reloads the address, or asks for one.
 	GoButton: func()
 		if self:Loading() then self:Stop()
 		else if StrLen(fAddress) > 0 then self:Go(fAddress)
@@ -238,7 +244,6 @@ newt.theForm := {
 
 	// ---- The address bar and its editor
 
-	// Shows an address in the bar: as much of it as fits, shortened the way ShortUrl does.
 	SetAddress: func(text)
 	begin
 		fAddress := Clone(text);
@@ -254,7 +259,6 @@ newt.theForm := {
 		addressView:Dirty();
 	end,
 
-	// Draws the bar: a small lock for https, then the shortened address.
 	DrawAddress: func(view)
 	begin
 		local box := view:LocalBox();
@@ -270,7 +274,6 @@ newt.theForm := {
 		view:DrawShape(MakeText(fShown.text, left, 2, box.right - 2, box.bottom - 5), {font: kAddressFont});
 	end,
 
-	// The editor: the whole address on several lines, and the favorites under it.
 	OpenAddress: func()
 	begin
 		fStage := "closing the old slip";
@@ -300,15 +303,14 @@ newt.theForm := {
 		local clean := logic:OneLine(text);
 		if StrLen(clean) = 0 then return nil;
 		self:CloseSlip();
-		// What the slip covered is drawn again first, so that it does not wipe the mascot.
+		// Redraw what the slip covered first, or it wipes the mascot.
 		RefreshViews();
-		// From the address editor: the page dims well down and the mascot waits with you.
+		// From the address editor: full dim, with the mascot.
 		fDimNext := 'full;
 		self:Go(clean);
 	end,
 
-	// Adds what is written in the editor to the favorites, under the page's title if it
-	// is the page on screen.
+	// Filed under the page's title if it is the page on screen.
 	AddFavorite: func(text)
 	begin
 		local url := logic:OneLine(text);
@@ -335,19 +337,67 @@ newt.theForm := {
 	end,
 
 
-	// True while a page the user asked for is loading. Pictures and further parts load in
-	// the background and give way to anything the user does.
+	// True while a page the user asked for is loading; pictures and further parts do not count.
 	Loading: func()
 		fBusy and fRequest and not fRequest.mode,
 
 	GoBack: func()
 	begin
 		if self:Loading() then return nil;
-		local url := logic:Back(fHistory);
-		if url then self:Go(url) else self:SetStatus("This is the first page.");
+		local before := logic:Back(fHistory);
+		if not before then return self:SetStatus("This is the first page.");
+		// The kept page is shown as it was left.
+		local was := logic:TakeKept(fKept, before.url);
+		if was then return self:ShowKept(was);
+		// Any other is fetched again at the part the trail has for it, and scrolled on arrival
+		// (see ShowReply).
+		self:SetAddress(before.url);
+		fRestTries := 0;
+		if before.part > 1 or before.y > 0 then self:Fetch("go", before.part, before.url, nil, before)
+		else self:Fetch("go", 0, before.url, nil, nil);
+		fBack := true;
 	end,
 
-	// True while only the opening of a page is on screen and the rest is still to come.
+	// Notes the scroll position in the trail and keeps the page. Not a page left by going back.
+	KeepPage: func(next)
+	begin
+		if fBack or not fPage or fPage.edit or Length(fParts) = 0 or StrEqual(fPage.url, next) then return nil;
+		local x := self:OriginX();
+		local y := self:Origin();
+		logic:Remember(fHistory, fPage.url, logic:Place(fParts, y), x);
+		logic:Keep(fKept, {url: fPage.url, page: fPage, parts: fParts, x: x, y: y}, kMaxKept);
+	end,
+
+	// In a long page the first part may be off screen, and is fetched again.
+	GoTop: func()
+	begin
+		if not fPage or Length(fParts) = 0 or self:Loading() then return nil;
+		if fParts[0].part > 1 then
+			return self:Fetch(if fPage.edit then "edit" else "go", 1, fPage.url, nil, nil);
+		pageView:SetOrigin(0, 0);
+		RefreshViews();
+	end,
+
+	// A kept page, laid out again where it was left; what it lacked is fetched after.
+	ShowKept: func(was)
+	begin
+		if fBusy then self:Abandon();
+		fStage := "showing the page before again";
+		fBack := nil;
+		fDimmed := nil;
+		fMascotUp := nil;
+		fPage := was.page;
+		fParts := was.parts;
+		self:Layout();
+		pageView:SetOrigin(was.x, was.y);
+		self:MoveTo(was.y);
+		self:SetAddress(fPage.url);
+		SetValue(tidyButton, 'text, "Tidy");
+		self:ShowStatus();
+		AddDeferredSend(self, 'Continue, nil);
+	end,
+
+	// True while only a page's opening is on screen.
 	Opening: func()
 		fPage and Length(fParts) > 0 and fParts[0].part = 0,
 
@@ -359,7 +409,7 @@ newt.theForm := {
 		self:Fetch(if fPage.edit then "edit" else "go", part, fPage.url, nil, nil);
 	end,
 
-	// Clean-up mode marks each block with an [x] link that hides it from then on.
+	// Clean-up mode: each block gets an [x] link that hides it from then on.
 	ToggleTidy: func()
 	begin
 		if not fPage then return nil;
@@ -389,9 +439,8 @@ newt.theForm := {
 	OriginX: func()
 		if pageView.viewOriginX then pageView.viewOriginX else 0,
 
-	// The pen has come down on the page, on a block's view or between blocks. In drag
-	// mode the page follows the pen, up and down and across wide tables, and a pen that
-	// hardly moves is a tap. In page mode every pen-down is a tap.
+	// Drag mode: the page follows the pen, and a pen that hardly moves is a tap.
+	// Page mode: every pen-down is a tap.
 	PenDown: func(unit, view, block)
 	begin
 		if not fPrefs.drag or not fPage then begin
@@ -445,7 +494,7 @@ newt.theForm := {
 		self:TapBlock(block, view:PointToCharOffset(GetPoint(firstX, unit), GetPoint(firstY, unit)));
 	end,
 
-	// Scroll mode: fetches the part after or before the ones on screen.
+	// Scroll mode: the part after or before those on screen.
 	LoadMore: func(direction)
 	begin
 		if not fPage or Length(fParts) = 0 or self:Opening() then return nil;
@@ -456,9 +505,8 @@ newt.theForm := {
 			if direction > 0 then 'append else 'prepend, nil);
 	end,
 
-	// What to do when nothing is loading: more of the page if the end is near, else a picture.
-	// A page that begins with a photograph arrives as its opening alone: that is shown, its
-	// pictures are fetched, and only then is the rest of the first part asked for.
+	// When nothing is loading: more of the page if the end is near, else a picture.
+	// An opening's pictures are fetched before the rest of the first part is asked for.
 	Continue: func()
 	begin
 		if fBusy or not fPage or Length(fParts) = 0 then return nil;
@@ -475,7 +523,7 @@ newt.theForm := {
 		self:NextPicture();
 	end,
 
-	// Starts on the next picture that has not been fetched. True if there was one.
+	// True if there was a picture still to fetch.
 	NextPicture: func()
 	begin
 		if fBusy then return nil;
@@ -500,11 +548,8 @@ newt.theForm := {
 
 	// ---- Waiting for a page: what is on screen dims, and the mascot keeps company
 
-	// Dims the page while another is on its way: a little after a tap in the page, Back,
-	// reloading and the like; 'full, with the mascot in the middle, from the address editor
-	// (an address written there, or a favorite) and when the app opens.
-	// It is painted over the page once and nothing keeps it there: the next page, or
-	// Undim, draws the page afresh.
+	// 'full (address editor, app opening): dimmed well down, with the mascot. Otherwise a little.
+	// Painted over the page once; the next page, or Undim, draws it afresh.
 	Dim: func(how)
 	begin
 		fDimmed := true;
@@ -514,14 +559,12 @@ newt.theForm := {
 			self:DoDrawing('DrawDim, [how])
 		onexception |evt.ex| do
 			self:Log("Could not dim the page: " & self:ExceptionText(CurrentException()));
-		// The bar under the mascot creeps along while the proxy reads the page (see
-		// ViewIdleScript).
+		// The bar creeps while the proxy reads the page (see ViewIdleScript).
 		if fMascotUp then self:SetupIdle(kCreepMillis);
 		nil;
 	end,
 
-	// How far along the wait is, out of 100, shown as the bar under the mascot. Each step of
-	// a request reports here; the bar only ever moves forward.
+	// Out of 100; the bar only moves forward.
 	Progress: func(percent)
 	begin
 		if not fMascotUp or not fDimmed or percent <= fProgress then return nil;
@@ -533,8 +576,7 @@ newt.theForm := {
 		nil;
 	end,
 
-	// While the request is with the proxy nothing is heard for some seconds, so the bar
-	// creeps from where sending left it towards where receiving will pick it up.
+	// Creeps the bar from where sending left it towards where receiving picks it up.
 	ViewIdleScript: func()
 	begin
 		if not fMascotUp or not fDimmed then return nil;
@@ -542,7 +584,7 @@ newt.theForm := {
 		kCreepMillis;
 	end,
 
-	// Where the mascot goes: the middle of the page view, in the app view's coordinates.
+	// The middle of the page view, in the app view's coordinates.
 	Spot: func()
 	begin
 		local mine := self:GlobalBox();
@@ -578,7 +620,7 @@ newt.theForm := {
 		nil;
 	end,
 
-	// Drawn in the app's own view, over the page view and what it holds.
+	// Drawn in the app's own view, over the page view.
 	DrawDim: func(how)
 	begin
 		local mine := self:GlobalBox();
@@ -590,7 +632,6 @@ newt.theForm := {
 		self:DrawShape(MakeRect(left, top, right, bottom),
 			{transferMode: modeBic, penPattern: vfNone, fillPattern: if how = 'full then self.dimHeavy else self.dimLight});
 		if how = 'full then begin
-			// The mascot with two lines of words and a bar under it, in a box around them.
 			local at := self:Spot();
 			local width := at.width;
 			local height := at.height;
@@ -608,7 +649,7 @@ newt.theForm := {
 		nil;
 	end,
 
-	// The < and > buttons are for page mode only.
+	// < and > are for page mode only.
 	UpdatePager: func()
 	begin
 		local want := not fPrefs.scroll;
@@ -636,7 +677,7 @@ newt.theForm := {
 		local cleanPort := logic:ParseNumber(port);
 		// The slip is already closing, so what can be kept is kept.
 		if StrLen(cleanHost) = 0 or not cleanPort or cleanPort < 1 or cleanPort > 32767 then
-			self:Notify(kNotifyQAlert, "Proxipia", "The Mac's address and port were left as they were: the address cannot be empty, and the port is a number from 1 to 32767.")
+			self:Notify(kNotifyQAlert, "Proxipia", "The proxy's address and port were left as they were: the address cannot be empty, and the port is a number from 1 to 32767.")
 		else begin
 			fPrefs.host := cleanHost;
 			fPrefs.port := cleanPort;
@@ -666,8 +707,7 @@ newt.theForm := {
 			self:GotPicture(request.target, reply);
 			return AddDeferredSend(self, 'Continue, nil);
 		end;
-		// The wait is over. A new page draws itself; anything else, and the old one is drawn
-		// afresh, undimmed.
+		// A new page draws itself; anything else draws the old one afresh, undimmed.
 		if not request.mode then
 			if IsFrame(reply) and reply.blocks and not reply.error then begin fDimmed := nil; fMascotUp := nil; end else self:Undim();
 		if not IsFrame(reply) then return self:SetStatus("The proxy sent something unreadable. Tap Log for details.");
@@ -682,15 +722,23 @@ newt.theForm := {
 		if request.mode = 'rest then self:ShowRest(reply)
 		else if request.mode then self:AddPart(reply, request.mode)
 		else begin
-			if StrEqual(request.verb, "go") and not reply.edit then
+			if StrEqual(request.verb, "go") and not reply.edit then begin
+				self:KeepPage(reply.url);
 				logic:Visit(fHistory, reply.url, kHistoryLimit);
+			end;
+			fBack := nil;
 			self:ShowPage(reply);
+			// Back to a page fetched again: scroll to where it was left.
+			if request.target then begin
+				local y := request.target.y + fParts[0].top;
+				pageView:SetOrigin(request.target.x, y);
+				self:MoveTo(y);
+			end;
 		end;
 		AddDeferredSend(self, 'Continue, nil);
 	end,
 
-	// One part of a page as the app keeps it. Every block, and every table cell, gets the
-	// addresses its links point to, since link numbers are per part.
+	// Blocks and table cells get their links' addresses here: link numbers are per part.
 	MakePart: func(page)
 	begin
 		foreach block in page.blocks do begin
@@ -716,8 +764,8 @@ newt.theForm := {
 		self:ShowStatus();
 	end,
 
-	// The first part in full takes the place of the opening that was shown ahead of it. It
-	// begins with the same blocks, so nothing on screen moves, and it keeps their pictures.
+	// The full first part replaces the opening: same leading blocks, so nothing moves,
+	// and their pictures are kept.
 	ShowRest: func(page)
 	begin
 		if not self:Opening() or not StrEqual(page.url, fPage.url) then return nil;
@@ -731,8 +779,8 @@ newt.theForm := {
 		self:ShowStatus();
 	end,
 
-	// Scroll mode: joins another part to the ones on screen, drops the part furthest away
-	// when there are too many, and keeps what the user is reading where it is.
+	// Scroll mode: joins a part, drops the furthest when there are too many, and keeps
+	// the reader's place.
 	AddPart: func(page, mode)
 	begin
 		if not fPage or Length(fParts) = 0 or not StrEqual(page.url, fPage.url) then return nil;
@@ -780,7 +828,6 @@ newt.theForm := {
 		else
 			self:SetStatus(""),
 
-	// Makes the views for every block of every part on screen.
 	Layout: func()
 	begin
 		local box := pageView:LocalBox();
@@ -803,7 +850,7 @@ newt.theForm := {
 		fStage := "page laid out";
 	end,
 
-	// Adds the views for one block to kids and returns where the next block starts.
+	// Returns where the next block starts.
 	LayoutBlock: func(kids, block, y, right, size)
 	begin
 		local top := y + (if block.c then 0 else logic:GapBefore(block.k));
@@ -814,10 +861,8 @@ newt.theForm := {
 		end;
 		if block.k = logic.kTable then return self:LayoutTable(kids, block, top, right, size);
 		if block.k = logic.kImage and block.src then begin
-			// A picture that has arrived is shown at its real size; one still to come gets
-			// the size it should have, so the page does not jump when it arrives.
-			// pw and ph are the space kept; they change only when the picture turns out to
-			// be a different size, which lays the page out again.
+			// A picture still to come gets the size it should have, so the page does not jump.
+			// pw, ph: the space kept; they change only if the picture arrives a different size.
 			local dims := logic:PictureSize(block.w, block.h, right - kPageMargin, kMaxPictureHeight);
 			if block.shape and not (logic:Near(block.sw, dims[0], 4) and logic:Near(block.sh, dims[1], 4)) then
 				dims := [block.sw, block.sh];
@@ -833,13 +878,12 @@ newt.theForm := {
 		kid.viewBounds.bottom;
 	end,
 
-	// A text view for a block or a table cell, as tall as its text needs.
 	TextKid: func(block, left, top, right, size)
 	begin
 		local kid := {_proto: self.blockTemplate, fBlock: block, text: block.t,
 			viewFont: logic:FontIn(block, 0, size),
 			viewBounds: {left: left, top: top, right: right, bottom: 0}};
-		// vjCenterH is 2: the text is centred in the view.
+		// vjCenterH is 2.
 		if block.a then kid.viewJustify := self.blockTemplate.viewJustify + 2;
 		local styles := logic:StylesFor(block, size);
 		if styles then kid.styles := styles;
@@ -848,12 +892,11 @@ newt.theForm := {
 		kid;
 	end,
 
-	// A table: one framed text view per cell. A view's frame is drawn two pixels outside
-	// its bounds, so neighbouring cells share their lines. A row with fewer cells than the
-	// table has columns gives the rest of the width to its last cell.
+	// One framed text view per cell. A frame is drawn two pixels outside its bounds, so
+	// neighbours share lines. A short row gives the rest of the width to its last cell.
 	LayoutTable: func(kids, block, top, right, size)
 	begin
-		// A table with many columns is wider than the screen; drag sideways to see the rest.
+		// Many columns: wider than the screen, dragged sideways.
 		local tableRight := right - 2;
 		if block.n > kFitColumns and kPageMargin + block.n * kWideColumn > tableRight then begin
 			tableRight := kPageMargin + block.n * kWideColumn;
@@ -880,7 +923,6 @@ newt.theForm := {
 		rowTop + 3;
 	end,
 
-	// A picture has come back for a block: draw it where its placeholder is.
 	GotPicture: func(block, reply)
 	begin
 		if not IsFrame(reply) or reply.error or not reply.bounds then begin
@@ -896,14 +938,14 @@ newt.theForm := {
 		block.shape := shape;
 		block.sw := reply.bounds.right - reply.bounds.left;
 		block.sh := reply.bounds.bottom - reply.bounds.top;
-		// A pixel or two off the space kept for it is not worth moving the page for.
+		// A pixel or two off the space kept is not worth moving the page for.
 		if logic:Near(block.sw, block.pw, 4) and logic:Near(block.sh, block.ph, 4) then begin
 			foreach view in pageView:ChildViewFrames() do
 				if view.fBlock = block then view:Dirty();
 			RefreshViews();
 		end
 		else begin
-			// Not the size that was kept free for it: lay the page out again.
+			// Not the size kept for it: lay the page out again.
 			local origin := self:Origin();
 			self:Layout();
 			self:MoveTo(origin);
@@ -927,6 +969,7 @@ newt.theForm := {
 		fRequest := {verb: verb, number: number, text: text, mode: mode, target: target,
 			line: logic:RequestLine(verb, number, text)};
 		fAuthLine := nil;
+		fReplyTag := nil;
 		fBusy := true;
 		self:Log("---- " & logic:Trim(fRequest.line));
 		if mode <> 'picture then
@@ -941,12 +984,12 @@ newt.theForm := {
 			InetGrabLink(nil, self, 'LinkDone);
 	end,
 
-	// Drops the request in progress without a word, to make way for another.
+	// Drops the request in progress silently.
 	Abandon: func()
 	begin
 		self:Log("Abandoned for a new request");
 		if fRequest and not fRequest.mode then self:Undim();
-		// A picture that gave way is still wanted: it is fetched when its turn comes again.
+		// A picture that gave way is still wanted.
 		if fRequest and fRequest.mode = 'picture and fRequest.target then fRequest.target.tried := nil;
 		fBusy := nil;
 		fData := nil;
@@ -1002,8 +1045,7 @@ newt.theForm := {
 		self:Connect(results[0].resultIPAddress);
 	end,
 
-	// Runs the next step for an endpoint only if it is still the one in use. A callback
-	// from an endpoint that was closed for a newer request must not touch that request.
+	// A callback from an endpoint closed for a newer request must not touch that request.
 	Step: func(ep, message, args)
 		if ep and ep = fEndpoint then Perform(self, message, if args then args else []),
 
@@ -1069,16 +1111,14 @@ newt.theForm := {
 			self:NetError(self:ExceptionCode(CurrentException()));
 	end,
 
-	// Connected. With a key in Prefs, the two sides first prove to each other that they
-	// know it; without one, the request goes straight out.
+	// With a key in Prefs, both sides first prove they know it.
 	Opened: func()
 	begin
 		self:Progress(35);
 		if Length(logic:KeyBytes(fPrefs.key)) > 0 then self:SendHello() else self:SendRequest();
 	end,
 
-	// "hello" and a random value of ours. The proxy answers with a random value of its own
-	// and a tag over both, which only someone with the key can make.
+	// Sends "hello" and our random value; the proxy answers with its own and a tag over both.
 	SendHello: func()
 	begin
 		if not fEndpoint then return nil;
@@ -1086,10 +1126,15 @@ newt.theForm := {
 		local ep := fEndpoint;
 		local ticks := Ticks();
 		local now := TimeInSeconds();
-		fNonce := logic:Hex4(Bxor(Random(0, 65535), Band(ticks, 65535)))
-			& logic:Hex4(Bxor(Random(0, 65535), Band(now, 65535)))
-			& logic:Hex4(Bxor(Random(0, 65535), Band(now div 65536, 65535)))
-			& logic:Hex4(Random(0, 65535));
+		fCount := fCount + 1;
+		if fCount > 65535 then begin
+			fPrefs.opens := Band(fPrefs.opens + 1, 65535);
+			EntryChangeXmit(fPrefs, nil);
+			fCount := 0;
+		end;
+		fNonce := logic:Nonce(fPrefs.opens, fCount,
+			Bxor(Random(0, 65535), Band(ticks + now div 65536, 65535)),
+			Bxor(Random(0, 65535), Band(now, 65535)));
 		self:Log("Connected; saying hello");
 		try
 			fEndpoint:Output("hello " & fNonce & "\n", nil, {
@@ -1124,8 +1169,8 @@ newt.theForm := {
 			self:NetError(self:ExceptionCode(CurrentException()));
 	end,
 
-	// Checks the proxy's tag, and if it is right, makes our own over the request. Nothing
-	// is sent from here: this runs inside the input script (see GotChunk).
+	// Checks the proxy's tag, then makes ours over the request. Sends nothing: this runs
+	// inside the input script (see GotChunk).
 	GotHello: func(head)
 	begin
 		self:Progress(50);
@@ -1139,6 +1184,7 @@ newt.theForm := {
 			self:Log("The proxy's tag is wrong: " & tag);
 			return AddDeferredSend(self, 'WrongKey, [fRequest]);
 		end;
+		fTheirs := theirs;
 		fAuthLine := "auth " & logic:Tag(fPrefs.key, "newton", fNonce, theirs, fRequest.line) & " " & fRequest.line;
 		self:Log("The proxy knows the key; checking took " & (Ticks() - started) & " ticks");
 		AddDeferredSend(self, 'SendAuth, [fRequest]);
@@ -1172,22 +1218,23 @@ newt.theForm := {
 			self:NetError(self:ExceptionCode(CurrentException()));
 	end,
 
-	// The reply starts with its length as eight decimal digits. Like the rest of the reply
-	// it is read by byte count: a text-line read here lost bytes that arrived behind it.
-	// A page can take a while to render.
+	// Reply: its length as eight decimal digits, then (with a key) the proxy's tag over what
+	// follows (see GotAll). Read by byte count: a text-line read here lost the bytes behind it.
+	// The long timeout: a page can take a while to render.
 	ReadLength: func()
 	begin
 		if not fEndpoint then return nil;
 		self:Progress(kSentPercent);
 		local app := self;
 		local ep := fEndpoint;
-		local head := MakeBinary(kHeaderBytes, 'binary);
+		local size := if fAuthLine then kHeaderBytes + kTagBytes else kHeaderBytes;
+		local head := MakeBinary(size, 'binary);
 		self:Log("Sent; waiting for the reply length");
 		try
 			fEndpoint:SetInputSpec({
 				form: 'binary,
 				target: {data: head, offset: 0},
-				termination: {byteCount: kHeaderBytes},
+				termination: {byteCount: size},
 				reqTimeout: 120000,
 				InputScript: func(endpoint, data, terminator, options)
 					app:Step(ep, 'GotLength, [head]),
@@ -1210,6 +1257,10 @@ newt.theForm := {
 		if not total or total < 1 or total > kMaxReplyBytes then begin
 			fEndpoint:SetInputSpec(nil);
 			return AddDeferredSend(self, 'NetError, [-2]);
+		end;
+		if fAuthLine then begin
+			fReplyTag := "";
+			for i := kHeaderBytes to kHeaderBytes + kTagBytes - 1 do fReplyTag := fReplyTag & Chr(ExtractByte(head, i));
 		end;
 		fData := MakeBinary(total, 'binary);
 		fTotal := total;
@@ -1243,10 +1294,9 @@ newt.theForm := {
 		if fOffset < fTotal then begin
 			if fRequest.mode <> 'picture then
 				self:SetStatus("Loading " & (fOffset div 1024) & "K of " & ((fTotal + 1023) div 1024) & "K...");
-			// The proxy sends each further piece only when asked for it with a "+" line.
-			// Asking from inside this input script, with the input spec still set, made
-			// the Newton restart. So: drop the spec, ask once this script has returned,
-			// and listen again when the asking is done, the way the request itself goes.
+			// The proxy sends each further piece only when asked with a "+" line. Asking from inside
+			// this input script, with the spec still set, restarted the Newton: drop the spec, ask
+			// once the script has returned, and listen again when the asking is done.
 			fEndpoint:SetInputSpec(nil);
 			return AddDeferredSend(self, 'AskForMore, [fRequest]);
 		end;
@@ -1257,7 +1307,7 @@ newt.theForm := {
 
 	AskForMore: func(request)
 	begin
-		// Not if the request was stopped or replaced while this was waiting its turn.
+		// Not if the request was stopped or replaced meanwhile.
 		if not fBusy or request <> fRequest or not fEndpoint or not fData then return nil;
 		local app := self;
 		local ep := fEndpoint;
@@ -1276,11 +1326,26 @@ newt.theForm := {
 	GotAll: func(request)
 	begin
 		if not fBusy or request <> fRequest or not fData or fOffset < fTotal then return nil;
+		// With a key, nothing in the reply is read until its tag has been checked.
+		if fReplyTag then begin
+			local started := Ticks();
+			local good := nil;
+			try
+				good := StrEqual(fReplyTag, logic:ReplyTag(fPrefs.key, fNonce, fTheirs, fRequest.line, fData))
+			onexception |evt.ex| do
+				self:Log("Checking the tag failed: " & self:ExceptionText(CurrentException()));
+			self:Log("The reply's tag is " & (if good then "right" else "wrong") & "; checking " & fTotal
+				& " bytes took " & (Ticks() - started) & " ticks");
+			if not good then begin
+				fData := nil;
+				self:CloseEndpoint();
+				return self:NetFailed("The reply was not the proxy's own, or was changed on the way. It was not used.");
+			end;
+		end;
 		local data := fData;
 		fData := nil;
-		// The request is over before the endpoint is closed: closing lets other events in,
-		// and a tap that arrives then starts a new request of its own. From here on this
-		// reply is handled by the request it answers, not by whichever is current.
+		// End the request before closing the endpoint: closing lets events in, and a tap then
+		// starts a new request. From here this reply goes by its own request, not the current one.
 		fBusy := nil;
 		self:CloseEndpoint();
 		self:Log("First bytes: " & self:HexAt(data, 0, 16));
@@ -1291,8 +1356,8 @@ newt.theForm := {
 		onexception |evt.ex| do
 			self:Log("Unflatten failed: " & self:ExceptionText(CurrentException()));
 		self:Log("Reply is " & (if IsFrame(reply) then "a frame" else "not a frame"));
-		// Through Run, so a failure in showing it names the step and the error in the Log.
-		// A page that was overtaken by a newer request is dropped; a picture is still used.
+		// Through Run, so a failure is named in the Log.
+		// An overtaken page is dropped; a picture is still used.
 		if fBusy and fRequest <> request and request.mode <> 'picture then return self:Log("Dropped: a newer request has started");
 		self:Run('ShowReply, [reply, request]);
 	end,
@@ -1323,7 +1388,7 @@ newt.theForm := {
 	begin
 		if not fBusy then return nil;
 		fBusy := nil;
-		// A picture or a further part that fails says so in the log only.
+		// A picture or further part that fails says so in the log only.
 		if fRequest and fRequest.mode then begin
 			self:Log("Gave up: " & message);
 			self:ShowStatus();
@@ -1338,7 +1403,6 @@ newt.theForm := {
 
 	// ---- Templates made into views while the app runs
 
-	// One block of the page: read-only text whose links can be tapped.
 	blockTemplate: {
 		viewClass: clParagraphView,
 		viewFlags: vVisible + vReadOnly + vClickable,
@@ -1349,7 +1413,7 @@ newt.theForm := {
 			base:Run('PenDown, [unit, self, fBlock]),
 	},
 
-	// A picture in the page. Until it arrives it is a gray box with the picture's label.
+	// Until it arrives, a gray box with the picture's label.
 	pictureTemplate: {
 		viewClass: clView,
 		viewFlags: vVisible + vClickable,
@@ -1367,7 +1431,6 @@ newt.theForm := {
 			base:Run('PenDown, [unit, self, fBlock]),
 	},
 
-	// A favorite in the address editor: tap it to go there.
 	favoriteTemplate: {
 		viewClass: clParagraphView,
 		viewFlags: vVisible + vReadOnly + vClickable,
@@ -1411,7 +1474,6 @@ newt.theForm := {
 
 // ---- The main view's children
 
-// The address bar shows the address; tapping it opens the editor.
 addressView := {
 	viewClass: clView,
 	viewFlags: vVisible + vClickable,
@@ -1428,8 +1490,7 @@ addressView := {
 AddStepForm(newt.theForm, addressView);
 StepDeclare(newt.theForm, addressView, 'addressView);
 
-// Loads the page in the bar again, or stops one that is loading. Newton's fonts have no
-// looped arrow, so it is drawn: most of a circle, and an arrowhead where it ends.
+// Reload, or stop. Newton's fonts have no looped arrow, so it is drawn.
 goButton := {
 	viewClass: clView,
 	viewFlags: vVisible + vClickable,
@@ -1471,7 +1532,7 @@ pageView := {
 	viewJustify: vjParentFullH + vjParentFullV,
 	viewOriginX: 0,
 	viewOriginY: 0,
-	// The pen between blocks: there is nothing to tap, but in drag mode it moves the page.
+	// Between blocks: nothing to tap, but drag mode still moves the page.
 	ViewClickScript: func(unit) base:Run('PenDown, [unit, self, nil]),
 };
 AddStepForm(newt.theForm, pageView);
@@ -1535,7 +1596,7 @@ logButton := {
 };
 AddStepForm(newt.theForm, logButton);
 
-// Shows how the pen moves the page: "Drag" follows the pen, "Page" leaves it to the arrows.
+// "Drag" follows the pen; "Page" leaves moving to the arrows.
 dragButton := {
 	_proto: protoTextButton,
 	text: "Drag",
@@ -1546,13 +1607,37 @@ dragButton := {
 AddStepForm(newt.theForm, dragButton);
 StepDeclare(newt.theForm, dragButton, 'dragButton);
 
+// Newton's fonts have no arrows, so it is drawn.
+topButton := {
+	viewClass: clView,
+	viewFlags: vVisible + vClickable,
+	viewFormat: vfFillWhite + vfFrameBlack + vfPen(1) + vfRound(4),
+	viewBounds: {left: 276, top: -19, right: 294, bottom: -6},
+	viewJustify: vjParentLeftH + vjParentBottomV,
+	ViewDrawScript: func()
+	begin
+		:DrawShape(MakeLine(9, 2, 9, 2), {penSize: 1});
+		:DrawShape(MakeLine(8, 3, 10, 3), {penSize: 1});
+		:DrawShape(MakeLine(7, 4, 11, 4), {penSize: 1});
+		:DrawShape(MakeLine(6, 5, 12, 5), {penSize: 1});
+		:DrawShape(MakeLine(5, 6, 13, 6), {penSize: 1});
+		:DrawShape(MakeRect(8, 7, 11, 11), {fillPattern: vfBlack});
+		nil;
+	end,
+	ViewClickScript: func(unit)
+	begin
+		base:Run('GoTop, []);
+		true;
+	end,
+};
+AddStepForm(newt.theForm, topButton);
+
 // ---- The address editor
 
 addressSlip := {
 	_proto: protoFloatNGo,
 	viewBounds: {left: 2, top: 14, right: 318, bottom: 130},
 	fApp: nil,
-	// Put the caret at the end of the address, ready for the keyboard.
 	ViewSetupDoneScript: func()
 		try
 			SetKeyView(addressInput, StrLen(addressInput.text))
@@ -1562,7 +1647,7 @@ addressSlip := {
 		end,
 };
 
-// Three lines, so a long address shows whole. Return means Go here, not a new line.
+// Three lines, so a long address shows whole. Return means Go, not a new line.
 addressInput := {
 	viewClass: clParagraphView,
 	viewFlags: vVisible + vClickable + vStrokesAllowed + vGesturesAllowed + vCharsAllowed
@@ -1641,7 +1726,7 @@ prefsSlip := {
 
 prefsHost := {
 	_proto: protoLabelInputLine,
-	label: "Mac address",
+	label: "Proxy address",
 	viewBounds: {left: 8, top: 8, right: 228, bottom: 30},
 	textSetup: func() Clone(fApp.fPrefs.host),
 };
@@ -1657,7 +1742,7 @@ prefsPort := {
 AddStepForm(prefsSlip, prefsPort);
 StepDeclare(prefsSlip, prefsPort, 'prefsPort);
 
-// The page that opens with the app; leave it empty to open with no page.
+// Empty opens with no page.
 prefsHomeLabel := {
 	_proto: protoStaticText,
 	text: "Home page",
@@ -1680,9 +1765,7 @@ prefsHome := {
 AddStepForm(prefsSlip, prefsHome);
 StepDeclare(prefsSlip, prefsHome, 'prefsHome);
 
-// The key the proxy printed, if it asks for one; empty for a proxy without a key.
-// It is 24 characters with its dashes: too long for a labelled line, so it has a box of
-// two lines to itself.
+// Empty for a proxy without a key. 24 characters with its dashes: needs a two-line box.
 prefsKeyLabel := {
 	_proto: protoStaticText,
 	text: "Key",
@@ -1716,8 +1799,7 @@ prefsScroll := {
 AddStepForm(prefsSlip, prefsScroll);
 StepDeclare(prefsSlip, prefsScroll, 'prefsScroll);
 
-// How far the proxy lifts the mid-tones of pictures, which come out dark on the screen:
-// a gamma from 1.0 (as they are) to 2.0, sent with each picture request in tenths.
+// Gamma 1.0 (as they are) to 2.0, sent with each picture request in tenths.
 prefsGammaLabel := {
 	_proto: protoStaticText,
 	text: "Lighten pictures",

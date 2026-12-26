@@ -1,5 +1,5 @@
 // Tests for src/logic.ns. Run with newton/test.sh.
-// newt64 has no Bxor; a Newton does (Programmer's Reference, 23). Stand in for it here.
+// newt64 has no Bxor (a Newton does): stand in for it.
 global Bxor(a, b) Bor(a, b) - Band(a, b);
 begin
 local passed := 0, failed := 0;
@@ -85,14 +85,29 @@ try
 
 	// History
 	local h := [];
+	local Urls := func(list) begin local u := []; foreach e in list do AddArraySlot(u, e.url); u; end;
 	L:Visit(h, "a", 3);
 	L:Visit(h, "a", 3);
-	call Check with ("same page once", h, ["a"]);
+	call Check with ("same page once", call Urls with (h), ["a"]);
 	call Check with ("nothing to go back to", L:Back(h), nil);
-	L:Visit(h, "b", 3); L:Visit(h, "c", 3); L:Visit(h, "d", 3);
-	call Check with ("history is capped", h, ["b", "c", "d"]);
-	call Check with ("back", L:Back(h), "c");
-	call Check with ("back drops the page", h, ["b", "c"]);
+	L:Visit(h, "b", 3); L:Visit(h, "c", 3);
+	// c is left with its third part at the top of the screen, 40 down.
+	local onScreen := [{part: 2, top: 2}, {part: 3, top: 500}, {part: 4, top: 900}];
+	call Check with ("place in a later part", L:Place(onScreen, 540), [3, 40]);
+	call Check with ("place at the very top", L:Place(onScreen, 0), [2, 0]);
+	call Check with ("place in the first part", L:Place(onScreen, 300), [2, 298]);
+	call Check with ("an opening counts as part 1", L:Place([{part: 0, top: 2}], 82), [1, 80]);
+	call Check with ("remembered", L:Remember(h, "c", L:Place(onScreen, 540), 12), true);
+	call Check with ("not another page's place", L:Remember(h, "zzz", [1, 5], 0), nil);
+	L:Visit(h, "d", 3);
+	call Check with ("history is capped", call Urls with (h), ["b", "c", "d"]);
+	local before := L:Back(h);
+	call Check with ("back", before.url, "c");
+	call Check with ("back to the part it was left at", before.part, 3);
+	call Check with ("and the place in it", before.y, 40);
+	call Check with ("and across", before.x, 12);
+	call Check with ("back drops the page", call Urls with (h), ["b", "c"]);
+	call Check with ("a page not scrolled opens at its top", L:Back(h).y, 0);
 
 	// Status and scrolling
 	call Check with ("one part", L:StatusFor({title: "T", part: 1, parts: 1}), "T");
@@ -147,11 +162,40 @@ try
 	call Check with ("hmac rfc 2202 case 2", L:HexOf(L:Hmac(L:PlainBytes("Jefe"), L:PlainBytes("what do ya want for nothing?"))), "EFFCDF6AE5EB2FA2D27416D5F184DF9C259A7C79");
 	call Check with ("hmac rfc 2202 case 1", L:HexOf(L:Hmac(Array(20, 11), L:PlainBytes("Hi There"))), "B617318655057264E28BC0B6FB378C8EF146BE00");
 	call Check with ("hmac long key", L:HexOf(L:Hmac(Array(80, 170), L:PlainBytes("Test Using Larger Than Block-Size Key - Hash Key First"))), "AA4AE5E15272D00E95705637CE8A3B55ED402112");
+	// Binary objects. Under newt64 this is the NewtonScript block function;
+	// newton/test-emulator.sh checks the machine code against it on a Newton.
+	local HexOfLetters := func(n)
+	begin
+		local hex := "";
+		for i := 1 to n do hex := hex & "61";
+		hex;
+	end;
+	call Check with ("sha1 binary empty", L:HexOf(L:Sha1Binary(MakeBinary(0, 'binary))), "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709");
+	call Check with ("sha1 binary abc", L:HexOf(L:Sha1Binary(MakeBinaryFromHex("616263", 'binary))), "A9993E364706816ABA3E25717850C26C9CD0D89D");
+	call Check with ("sha1 binary 55 bytes", L:HexOf(L:Sha1Binary(MakeBinaryFromHex(call HexOfLetters with (55), 'binary))), "C1C8BBDC22796E28C0E15163D20899B65621D65A");
+	call Check with ("sha1 binary 56 bytes", L:HexOf(L:Sha1Binary(MakeBinaryFromHex(call HexOfLetters with (56), 'binary))), "C2DB330F6083854C99D4B5BFB6E8F29F201BE699");
+	call Check with ("sha1 binary 64 bytes", L:HexOf(L:Sha1Binary(MakeBinaryFromHex(call HexOfLetters with (64), 'binary))), "0098BA824B5C16427BD7A1122A5A442A25EC644D");
+	local long := MakeBinaryFromHex(call HexOfLetters with (300), 'binary);
+	local state := L:Sha1Start();
+	L:Sha1Blocks(state, long, 0, 2);
+	L:Sha1Blocks(state, long, 128, 1);
+	call Check with ("sha1 in pieces", L:HexOf(L:Sha1Rest(state, long, 192, 108, 300)), L:HexOf(L:Sha1(Array(300, 97))));
+	call Check with ("sha1 from the middle", L:HexOf(L:Sha1Rest(L:Sha1Start(), long, 100, 64, 64)), "0098BA824B5C16427BD7A1122A5A442A25EC644D");
 	call Check with ("key bytes", L:KeyBytes(" K7mq-X3hf "), [107, 55, 109, 113, 120, 51, 104, 102]);
 	call Check with ("plain bytes", L:PlainBytes("a\tb" & Chr(233) & "\n"), [97, 98, 63]);
 	call Check with ("hex4", L:Hex4(43981), "ABCD");
 	call Check with ("tag proxy", L:Tag("k7mq-x3hf-2abc", "proxy", "0011223344556677", "8899aabbccddeeff", nil), "D792AF33CC5209266FFAB9B8843AB1DAD80E65FE");
 	call Check with ("tag newton", L:Tag("K7MQ X3HF 2ABC", "newton", "0011223344556677", "8899aabbccddeeff", "go 1 https://example.com/"), "4D981BD090F1C0229A71618D2D684DCCE1B94AF2");
+	call Check with ("nonce", L:Nonce(3, 258, 65535, 0), "00030102FFFF0000");
+	call Check with ("nonce after many opens", L:Nonce(65536 + 7, 1, 2, 3), "0007000100020003");
+	call Check with ("same randoms, next request, another nonce", L:Nonce(3, 259, 65535, 0) = L:Nonce(3, 258, 65535, 0), nil);
+	// A reply's tag: same values as the proxy's SharedKeyTest.
+	local rq := "go 1 https://example.com/";
+	call Check with ("reply tag, a short reply", L:ReplyTag("k7mq-x3hf-2abc", "0011223344556677", "8899aabbccddeeff", rq, MakeBinaryFromHex("616263", 'binary)), "94190BE55169B018CDE3E4C848759200E6E3BBBF");
+	call Check with ("reply tag, several blocks", L:ReplyTag("K7MQ X3HF 2ABC", "0011223344556677", "8899aabbccddeeff", rq & "\n", MakeBinaryFromHex(call HexOfLetters with (300), 'binary)), "80EFF7E68B4731C4F4F529353B68E3C6DA6F4A18");
+	call Check with ("reply tag, exactly one block", L:ReplyTag("k7mq-x3hf-2abc", "0011223344556677", "8899aabbccddeeff", rq, MakeBinaryFromHex(call HexOfLetters with (64), 'binary)), "96A05B1DB3ACB89F532282AE458DFFDB8F29D24A");
+	call Check with ("another reply has another tag", L:ReplyTag("k7mq-x3hf-2abc", "0011223344556677", "8899aabbccddeeff", rq, MakeBinaryFromHex("616264", 'binary)) = "94190BE55169B018CDE3E4C848759200E6E3BBBF", nil);
+	call Check with ("so has another request", L:ReplyTag("k7mq-x3hf-2abc", "0011223344556677", "8899aabbccddeeff", "go 2 https://example.com/", MakeBinaryFromHex("616263", 'binary)) = "94190BE55169B018CDE3E4C848759200E6E3BBBF", nil);
 	call Check with ("drag down the page", L:DragTo(0, 100, 0, 40, 0, 500), [0, 140]);
 	call Check with ("drag stops at the top", L:DragTo(0, 20, 0, -60, 0, 500), [0, 0]);
 	call Check with ("drag stops at the end", L:DragTo(0, 480, 0, 60, 0, 500), [0, 500]);
@@ -190,6 +234,22 @@ try
 	call Check with ("hex mixed", L:Hex2(0x4A), "4A");
 	call Check with ("indent quote", L:Indent(6), 14);
 	call Check with ("gap heading", L:GapBefore(1), 8);
+	// The page kept for Back
+	local kept := [];
+	L:Keep(kept, {url: "s", parts: [], y: 300}, 1);
+	call Check with ("no such page kept", L:TakeKept(kept, "zzz"), nil);
+	call Check with ("still kept", Length(kept), 1);
+	L:Keep(kept, {url: "s", parts: [], y: 50}, 1);
+	call Check with ("one copy of an address", Length(kept), 1);
+	call Check with ("the later one", kept[0].y, 50);
+	L:Keep(kept, {url: "b", parts: [], y: 7}, 1);
+	call Check with ("only the page before is kept", Length(kept), 1);
+	call Check with ("the newest", kept[0].url, "b");
+	call Check with ("the one before it is gone", L:TakeKept(kept, "s"), nil);
+	call Check with ("it comes back where it was left", L:TakeKept(kept, "b").y, 7);
+	call Check with ("and is no longer kept", Length(kept), 0);
+	L:Keep(kept, {url: "c", parts: []}, 2); L:Keep(kept, {url: "d", parts: []}, 2); L:Keep(kept, {url: "e", parts: []}, 2);
+	call Check with ("a larger limit keeps the newest", [kept[0].url, kept[1].url], ["d", "e"]);
 onexception |evt.ex| do begin
 	failed := failed + 1;
 	Print("EXCEPTION\n"); P(CurrentException());

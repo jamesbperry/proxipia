@@ -1,8 +1,5 @@
-// The Wall Street Journal: the full nameplate over the front page or a section, with each
-// story's label, headline, photograph, summary and the stories filed under it; an article
-// as headline, summary, photograph, byline and text. It shows what the page was given: when
-// the Journal holds an article back for subscribers, the opening is all there is to show.
-// The general extraction takes anything else (live coverage, market data, video).
+// The Wall Street Journal: front page, sections and articles; the general extraction takes
+// the rest. An article held back for subscribers shows only its opening.
 //
 // @match ^https://www\.wsj\.com/(\?.*)?$
 // @match ^https://www\.wsj\.com/(?!livecoverage|market-data|video|podcasts|client|subscribe|search|news/author)[a-z0-9-]+(/[a-z0-9-]+)*/?(\?.*)?$
@@ -16,19 +13,19 @@ async (h) => {
   const HEAD = 'a[data-testid="flexcard-headline"]';
   const plain = url => url.split('?')[0].split('#')[0];
 
-  // The phone page shows the short "WSJ" mark; the stylesheet also has the full nameplate,
-  // which h.logo prefers because it is the widest.
+  // The phone page shows the short "WSJ" mark; h.logo prefers the stylesheet's full
+  // nameplate because it is the widest.
   const nameplate = (width, home) => {
     const mark = document.querySelector('header h1 a, header a[aria-label*="Logo"], header a[href="https://www.wsj.com/"]');
     let picture = h.logo(mark, width, { ink: true, alt: 'The Wall Street Journal' });
-    // Some pages (Opinion) have only the short mark, which is nearly square: draw it small.
+    // Some pages (Opinion) have only the short, nearly square mark: draw it small.
     const size = /data-w="(\d+)" data-h="(\d+)"/.exec(picture);
     if (size && size[2] / size[1] > 0.3) picture = h.logo(mark, 64, { ink: true, alt: 'WSJ' });
     const plate = picture || '<h2 data-center="1">The Wall Street Journal</h2>';
     page.add(home ? h.link('https://www.wsj.com/', plate) : plate);
   };
 
-  // A photograph from the Journal's picture server, asked for at twice the width shown.
+  // Asked for at twice the width shown.
   const sized = (img, width) => {
     const r = img.getBoundingClientRect();
     const shape = r.width > 1 && r.height > 1 ? r.height / r.width : 2 / 3;
@@ -50,7 +47,7 @@ async (h) => {
     let part = '', stories = 0;
     for (const el of order) {
       if (el.tagName === 'H2') {
-        // A part of the page (Opinion, Sports...), kept until a story follows it.
+        // A part's name (Opinion, Sports...), kept until a story follows.
         const t = h.text(el);
         if (t && t.length < 40 && stories && h.shown(el) && !el.closest('nav, footer')) part = t;
         continue;
@@ -109,8 +106,7 @@ async (h) => {
           return shot ? sized(shot, 312) + (words ? '\n<p><i>' + h.esc(words) + '</i></p>' : '') : '';
         }
         if (!el.matches('[data-type="inset"]')) return undefined;
-        // An inset: the Journal's own summary, a photograph, or something (a chart, a
-        // video, a sign-up) that has nothing to show here.
+        // An inset: the Journal's summary, a photograph, or something with nothing to show here.
         const points = [...el.querySelectorAll('[data-testid="accordion-content"] li')].map(h.text).filter(Boolean);
         if (points.length) return '<p><b>' + h.esc(h.text(el.querySelector('[data-testid="accordion-control"]')) || 'Summary') + '</b></p>\n<ul>' + points.map(p => '<li>' + h.esc(p) + '</li>').join('') + '</ul>\n<hr>';
         const img = [...el.querySelectorAll('picture img, figure img')].find(i => h.shown(i) && i.getBoundingClientRect().width >= 200);

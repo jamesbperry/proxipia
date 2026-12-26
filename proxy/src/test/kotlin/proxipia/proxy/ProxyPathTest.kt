@@ -29,6 +29,15 @@ class ProxyPathTest {
         assertNull(ProxyPath.fromTargetUrl("javascript:void(0)"))
     }
 
+    @Test fun aPlaceInThePageIsDroppedAndAnApplicationsAddressKept() {
+        assertEquals("https://example.com/a", ProxyPath.withoutAnchor("https://example.com/a#section"))
+        assertEquals("https://example.com/a?b=c", ProxyPath.withoutAnchor("https://example.com/a?b=c#top"))
+        assertEquals("https://example.com/a", ProxyPath.withoutAnchor("https://example.com/a"))
+        assertEquals("https://example.com/app/#year=2026&book=174", ProxyPath.withoutAnchor("https://example.com/app/#year=2026&book=174"))
+        assertEquals("https://example.com/#/inbox", ProxyPath.withoutAnchor("https://example.com/#/inbox"))
+        assertEquals("https://example.com/#!/a", ProxyPath.withoutAnchor("https://example.com/#!/a"))
+    }
+
     @Test fun roundTrip() {
         val url = "https://example.com/a/b?c=d&e=f"
         assertEquals(url, ProxyPath.toTargetUrl(ProxyPath.fromTargetUrl(url)!!))

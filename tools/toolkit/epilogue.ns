@@ -21,12 +21,12 @@ onexception |evt.ex| do begin
     end;
     print("\n");
 end;
-// Same package settings that Einstein's Toolkit applies after running a script
+// Same package settings as Einstein's Toolkit
 if newt.theForm <> NIL then newt.app.parts[0].data.theForm := newt.theForm;
 if kAppSymbol exists then newt.app.parts[0].data.app := kAppSymbol;
 if kAppName exists then newt.app.name := kAppName;
 if kAppLabel exists then newt.app.parts[0].data.text := kAppLabel;
-// Unlike the Toolkit, write the package only if the script ran without an exception
+// Unlike the Toolkit: no package if the script raised an exception
 if newt.buildOK then begin
     newt:writePkg();
     print("Wrote package: " & newt.pkgPath & "\n");

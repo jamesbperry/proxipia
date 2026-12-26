@@ -36,8 +36,7 @@ object Images {
     }
 
     // Lifts the mid-tones: photographs come out dark on the Newton's screen. Each gray
-    // (0 black to 255 white) becomes 255 * (gray / 255) ^ (1 / gamma), so black and white
-    // stay where they are and everything between gets lighter as gamma rises above 1.
+    // (0 black to 255 white) becomes 255 * (gray / 255) ^ (1 / gamma).
     fun brighten(gray: IntArray, gamma: Double): IntArray {
         if (gamma == 1.0 || gamma <= 0.0) return gray
         val curve = IntArray(256) { (255.0 * Math.pow(it / 255.0, 1.0 / gamma)).roundToInt().coerceIn(0, 255) }

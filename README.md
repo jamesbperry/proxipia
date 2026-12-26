@@ -1,177 +1,223 @@
 # Proxipia
 
-A rendering proxy that makes the modern web readable on an Apple Newton MessagePad.
-It runs on a Mac on the local network. The Newton's browser (Newt's Cape) asks it for
-pages with the target URL in the path:
+**A web browser for the Apple Newton MessagePad that works with today's web.**
 
-    http://my-mac:8080/https/www.foo.com/bar?baz=true
+Proxipia is a native Newton app paired with a rendering proxy on a modern host machine. The
+proxy loads each page in a full desktop browser, with JavaScript, sign-ins and current
+TLS, then translates the page into a compact layout the Newton can draw: headings, text,
+tables, links and 16-gray images.
 
-Proxipia loads the real page in an installed browser (Microsoft Edge or Google Chrome,
-kept out of sight), lets its scripts run, reduces what is
-visible to plain 1990s HTML, rewrites links and forms into the same path form, and converts
-images to small 16-gray GIFs.
+<p>
+<img src="docs/img/nytimes.png" width="250" alt="The New York Times front page in Proxipia">
+<img src="docs/img/wikipedia-apple-newton.png" width="250" alt="A Wikipedia article in Proxipia">
+<img src="docs/img/npr-art-design.png" width="250" alt="NPR's Art &amp; Design section in Proxipia">
+</p>
 
-## Run
+Screens captured from the app itself. More in [`docs/demo`](docs/demo).
 
-Needs a JDK. The scripts find Homebrew's OpenJDK by themselves; otherwise set `JAVA_HOME`.
+## Why?
+I wanted a non-phone way to drink coffee and read the news.     
+And because Newtons have been awesome since the '90s, but modern (and secure) websites are out of reach for these 
+little guys and their 4MB of RAM.
 
-    bin/proxy                  # proxy on http://127.0.0.1:8080/
-    bin/sim --zoom 3           # Newton screen simulator, browsing through the proxy
+## How it works
 
-The first `bin/proxy` run downloads Playwright's browsers (a few hundred MB, into
-`~/Library/Caches/ms-playwright`).
+    MessagePad                      Host machine
+    ┌──────────────┐   TCP 8081   ┌───────────┐  DevTools  ┌───────────────┐
+    │ Proxipia app │ ───────────> │   Proxy   │ ─────────> │ Edge / Chrome │ ──> the web
+    └──────────────┘ <─────────── └───────────┘ <───────── └───────────────┘
+                      page blocks,              rendered page
+                      16-gray images
 
-Proxy options: `--host`, `--port`, `--newton-port`, `--viewport`, `--image-width`, `--chrome`.
+- **The proxy** (Kotlin, JVM) drives an installed copy of Microsoft Edge or Google Chrome.
+  After a page's scripts have run, it extracts the visible content as a sequence of simple
+  blocks and dithers images for the Newton's display.
+- **The app** (NewtonScript, Newton OS 2.1) receives pages as Newton data structures
+  rather than HTML, so there is no parser on the device, and lays them out with native
+  views.
+- **[Site scripts](#site-scripts)** are optional per-site layouts. Four are included, and
+  the tooling to generate more is part of the repository.
+- **[A shared key](#security)** optionally adds mutual authentication and reply integrity
+  between the app and the proxy.
 
-### The browser the proxy reads through
+## Requirements
 
-    bin/proxy                    # Microsoft Edge; bin/proxy --chrome for Google Chrome
+- **Host:** a recent JDK, and Microsoft Edge or Google Chrome. macOS only for now: the
+  proxy is portable JVM code, but the launcher scripts in `bin/` are macOS-specific.
+- **Newton:** a MessagePad 2000 or 2100 with Newton OS 2.1, Newton Internet Enabler and a
+  network card, or the [Einstein](https://github.com/pguyot/Einstein) emulator configured
+  the same way.
+- **To build the app:** newt64 with two patches. See [`BUILD.md`](BUILD.md).
 
-Every page loads in that installed browser, with a profile of its own, which the proxy
-starts out of sight if it is not running. Sites treat it as an ordinary browser, where a
-browser run by a program is often refused. The proxy has no browser of its own.
-To sign in to a site, or to answer an "are you a person" check:
+## Quick start
 
-    bin/browser show             # bring its window up; sign in there
-    bin/browser hide             # put it away again
+    bin/proxy                  # start the proxy
+    newton/build.sh            # write newton/build/Proxipia.pkg
 
-`bin/browser edge` (or `chrome`) starts it by hand, with `--hidden` for out of sight. If a
-site sends a check, the proxy says so in place of the page and opens the check in a new
-tab, which shows the browser.
+Install the package, removing any earlier version first.
 
-The proxy loads every page in one tab, the same one each time, and leaves it open there
-as it would be with a person reading it, until the next page replaces it. The tab is
-emptied after ten minutes with no request, and when the proxy stops. Pictures are drawn in
-a second tab, which stays empty.
+**In Einstein on the same machine**, the app works as installed: it targets 127.0.0.1,
+port 8081.
 
-What this does and does not expose:
+**On a MessagePad**, enter the host's IP address under **Prefs > Proxy address**, and
+start the proxy so that it accepts that device:
 
-- The profile (`~/.proxipia/edge-profile`) is separate from your everyday browser. It holds
-  only the sign-ins you make in that window, and the cookies of sites read through it.
-- Cookies and passwords never leave the Mac: the Newton is sent text and pictures only.
-  That text does travel unencrypted, so on an open network others can read what you read.
-- Anyone who can reach the proxy can ask it for pages as you, on any site you are signed
-  in to there. Add `--allow-client ADDR` (the Newton's address; repeatable) so that only
-  this Mac and that address may connect.
-- The browser's control port listens on this Mac only (127.0.0.1:9222; `--attach URL` if
-  you moved it).
+    bin/proxy --host 0.0.0.0 --allow-client NEWTON_ADDRESS
 
-### Site scripts
+[`NETWORK.md`](NETWORK.md) documents one way to connect a Newton's 802.11b card to a modern
+network. On any network you do not fully control, [set a key](#security) first.
 
-The proxy treats every page the same way, which makes a newspaper's front page a flat list.
-A site script lays one site's pages out by hand for the Newton. There are four:
+## Using the app
 
-- `sites/nytimes.js`: The New York Times, with its nameplate, serif type, and a shape each
-  for the front page, section pages, articles and live coverage.
-- `sites/wsj.js`: The Wall Street Journal, the same way (front page, sections, articles).
-- `sites/npr.js`: NPR's front page, sections and stories.
-- `sites/reddit.js`: any Reddit community as a feed of posts, and a post with its comments,
-  replies set in under the comment they answer.
+It behaves like any browser. What is specific to Proxipia:
 
-Any page a script does not recognise goes through the general extraction as before. A
-script shows what the page was given: an article a site holds back for subscribers shows
-as far as the page does.
+- **Scrolling.** Use the Newton's scroll arrows. With the **Drag** button active, the pen
+  also drags the page, including sideways across wide tables. Tap the button to switch to
+  **Page**, which leaves scrolling to the arrows. The up arrow in the button bar jumps to
+  the top.
+- **Long pages** arrive in parts. By default the next part is appended as you approach
+  the end; **Prefs > Scroll through long pages** switches to `<` and `>` buttons.
+- **Prefs > Lighten pictures** adjusts image gamma from 1.0 to 2.0. Photographs tend to
+  render dark on the Newton's display; the setting applies to images loaded afterwards.
+- **Tidy** hides unwanted parts of a site. See [Clean-up rules](#clean-up-rules).
 
-A script is a JavaScript function that runs in the real page and returns plain HTML;
-`SiteScripts.kt` describes the format. They are read afresh for every page, so one can be
-changed while the proxy runs. Four tools are for writing and keeping them: `bin/site-snap URL FOLDER`
-reads a page once and writes a picture of the real page, a likeness of the Newton's screen,
-an outline of the result and the text it lacks; `bin/site-probe URL` prints how a page is
-built; `bin/site-missing URL` lists only what is lacking; and `bin/site-check` reads the
-pages each script names in its `@sample` lines and says which no longer come out right,
-for when a site changes.
+## Running the proxy
 
-### A key between the Newton and the proxy
+    bin/proxy [options]
 
-    bin/proxy --new-key          # once: prints a key like  k7mq-x3hf-2abc-9wzt-p4de
+| Option | Effect |
+|---|---|
+| `--host 0.0.0.0` | Accept connections from the network. The default is localhost only. |
+| `--allow-client ADDR` | Accept connections only from the local machine and `ADDR`. Repeatable. |
+| `--chrome` | Use Google Chrome instead of Microsoft Edge. |
+| `--new-key`, `--no-key` | See [Security](#security). |
+| `--newton-port N` | Serve the app on a port other than 8081. |
 
-Write that key in the Newton app under Prefs > Key (dashes, spaces and capitals do not
-matter). From then on the proxy's Newton port only carries out requests that prove the key,
-and the app only sends a request to a proxy that has proved it first. Each side sends the
-other a fresh random value, so nothing overheard can be used again. The key is kept in
-`~/.proxipia/key`; `--no-key` runs without asking for it, and deleting the file ends it.
+`bin/proxy --help` lists the rest.
 
-This says who is asking; it hides nothing. Pages still cross the network in the clear, and
-the replies themselves are not checked, so someone in the middle of the connection could
-still change them. The web port (8080) knows nothing of the key: keep it on this Mac, or
-use `--allow-client`.
+### The browser
 
-Simulator options: `--proxy URL`, `--zoom 1..8`, `--landscape`, `--url ADDRESS`.
-`--snapshot FILE [--full]` writes a PNG of the screen without opening a window, and
-`--selftest FILE [--click X,Y]` drives the real window and saves a picture of it.
+The proxy uses an installed browser because sites treat it as a human visitor, whereas
+headless browsers are often assumed to be unwelcome bots and blocked. It launches the
+browser in the background with a dedicated profile (`~/.proxipia/edge-profile` or
+`chrome-profile`) that shares nothing with your everyday browsing.
 
-## The Newton app
+To read subscriber content, sign in once in that browser. Sessions persist.
 
-`newton/` holds a native browser for the MessagePad: it asks the proxy for pages as Newton
-frames instead of HTML, so there is nothing to parse on the Newton. It needs Newton OS 2.1
-and Newton Internet Enabler.
+    bin/browser show             # bring the window forward
+    bin/browser hide             # return it to the background
 
-    newton/test.sh             # logic tests, run on the Mac with newt64
-    newton/build.sh            # writes newton/build/Proxipia.pkg
+When a site presents a bot challenge, the Newton shows a notice in place of the page and
+the proxy brings the browser forward with the challenge open. Complete it, hide the
+browser, and reload.
 
-`BUILD.md` has the full build instructions, including the build tool and its two fixes.
-`RUNNING.md` covers running the proxy, its browser, the key and the app; `NETWORK.md`
-covers the router and Wi-Fi for a real Newton.
+## Security
 
-Start the proxy with `--host 0.0.0.0` so the Newton can reach it, install the package, open
-Proxipia on the Newton, tap **Prefs** and write the Mac's address (the port is 8081 unless
-the proxy was started with `--newton-port`). Then tap the address bar at the top, write
-an address or search words in the editor that opens, and tap **Go** or press Return.
+By default the proxy accepts any request that reaches its port. A shared key restricts it
+to your Newton and protects replies from tampering.
 
-In the Einstein emulator on the same Mac the address is 127.0.0.1, which is what a fresh
-install starts with, and the proxy needs no `--host` option. Prefs also holds the
-home page, which opens with the app; leave it empty to open with no page.
+    bin/proxy --new-key          # prints a key such as  k7mq-x3hf-2abc-9wzt-p4de
 
-- Tap underlined text to follow a link. Pictures load into the page one by one after the
-  text, in 16 grays; a gray box holds each one's place until it arrives.
-- The address bar shows a lock for `https://` and shortens a long address: what follows
-  the path goes first, then the start of the path. Its editor also keeps up to ten
-  favorites: **Add to favorites** adds the address written there, tapping one goes to it,
-  and the `x` beside it removes it.
-- Tables are drawn as grids. One with more than five columns is wider than the screen:
-  drag it sideways. Past twelve columns a table becomes lines of text.
-- The **Drag** button at the bottom switches between **Drag**, where the page follows the
-  pen, and **Page**, where only the scroll arrows move it. A tap follows a link in both.
-- The scroll arrows move through the page. Long pages come in parts. With **Scroll through
-  long pages** checked in Prefs (the default), the next part joins the page as you near
-  its end, and at most three parts are kept on screen. Unchecked, `<` and `>` change part.
-- **Log** lists what happened during the last requests.
-- **Tidy** is clean-up mode: tap an `[x ...]` link to hide that block on that site from then on.
-- Forms inside pages are not shown yet.
+Enter the key under **Prefs > Key**; dashes, spaces and case are ignored. It is stored in
+`~/.proxipia/key` and required from then on (`--no-key` skips it for one run). With a key:
 
-The app builds and its logic is tested, but it has not yet run on a Newton or in Einstein.
+- **Mutual authentication.** Each side proves it holds the key before the other proceeds.
+- **Reply integrity.** Every reply carries an HMAC-SHA1 tag over its content and the
+  request it answers. The app verifies it before using any part of the reply.
+- **Replay protection.** Each exchange uses fresh nonces from both sides.
 
-## The simulator
+What to keep in mind:
 
-A window showing a 320 x 480 (or 480 x 320) screen in 16 grays, magnified by a whole
-number so each Newton pixel stays a sharp square. The page is drawn by Swing's HTML 3.2
-renderer, which like Newt's Cape runs no scripts and ignores the page's style sheets.
-It is a stand-in, not an emulation: fonts, spacing and form controls differ from a Newton.
+- **Nothing is encrypted.** Pages travel to the Newton in the clear, so on open Wi-Fi
+  anyone in range can read them, subscriber content included.
+- **Access to the proxy is access to your sign-ins.** Anyone who can issue requests can
+  read any site you are signed in to in its browser. Use a key together with
+  `--allow-client` whenever you use `--host 0.0.0.0`. Credentials themselves never leave
+  the host.
+- **Port 8080 is outside the key.** The proxy also serves pages as HTML there for
+  development ([`BUILD.md`](BUILD.md)). It is bound to localhost unless you pass `--host`,
+  and `--allow-client` applies to it.
+- **The app and the proxy must be built from the same version.**
 
-## Cleaning up pages
+## Site scripts
 
-Every page ends with a **Clean up** link. It reloads the page with an `[x]` before each
-block; tap one to hide that block on that site from then on. **Rules** lists what is hidden
-and takes rules typed by hand: a CSS selector, or `:text(some phrase)`. Rules live in
-`~/.proxipia/rules.txt`, one per line as `site##rule`.
+Some sites lose a little aesthetic in translation. Claude can help with that. There's a skill for letting Claude rip 
+on a chosen website and generating a site-specific layout. Proxipia knows to look for site-specific layouts and 
+apply them. The [before and after](docs/demo/nytimes-before-after.md) can be quite different.
 
-## Layout
+| No special handling                                                                                                     | With `sites/nytimes.js` |
+|-------------------------------------------------------------------------------------------------------------------------|---|
+| <img src="docs/demo/img/nyt-front-without-1.png" width="290" alt="The New York Times front page without a site script"> | <img src="docs/demo/img/nyt-front-with-1.png" width="290" alt="The New York Times front page with its site script"> |
 
-- `proxy/`: the proxy (Ktor server, Playwright, `extract.js` runs inside the page).
-- `simulator/`: the test application (Swing).
-- `newton/`: the Newton app (NewtonScript); `tools/` builds its package.
+This repo has some site scripts that are ready to use:
 
-## Build and test
+| Script | Coverage                                                          |
+|---|-------------------------------------------------------------------|
+| [`sites/nytimes.js`](sites/nytimes.js) | The New York Times: front page, sections, articles, live coverage |
+| [`sites/wsj.js`](sites/wsj.js) | The Wall Street Journal: front page, sections, articles           |
+| [`sites/npr.js`](sites/npr.js) | NPR: front page, sections, stories, catalogues                    |
 
-    ./gradlew build
+### Writing your own
 
-The build uses JDK 27 and emits Java 21 bytecode, because Kotlin 2.4 cannot target 27.
+Write scripts for the sites you read. A script is a single JavaScript file in `sites/`: a
+function that runs inside the live page and returns simplified HTML. Scripts are reloaded
+on every request, so you can edit one and refresh on the Newton without restarting the
+proxy. Pages that no script claims fall through to the general extraction. Scripts work
+with what the page delivers to you as a reader and do not bypass paywalls.
 
-## Not done yet
+| Tool | Purpose |
+|---|---|
+| `bin/site-probe URL` | Analyses a page's structure: repeating elements, where the body text lives, stable attributes to select on. |
+| `bin/site-snap URL FOLDER` | Renders a page once and writes an outline of the Newton output, the text it is missing, a screenshot of the original and a preview of the Newton screen. |
+| `bin/site-missing URL` | Lists only the text the Newton output is missing. |
+| `bin/site-check` | Re-runs every script against its sample pages and reports regressions. |
 
-- Forms that post data (GET forms, such as search boxes, work).
-- Picking out a page's main content automatically: everything visible is sent unless a clean-up rule hides it.
-- Splitting long pages into parts.
-- Buttons and menus that only work through scripts.
-- Cookies do not survive a proxy restart.
-- Nothing has been tried on a real Newton, in Einstein or in Newt's Cape.
+Start from the [template](.claude/skills/site-script/template.js). The
+[guide](.claude/skills/site-script/SKILL.md) beside it covers the method: deciding whether
+a site needs a script at all, choosing selectors that survive redesigns, and common
+pitfalls. It is packaged as a Claude Code skill, so Claude Code can also write or repair a
+script in this repository by following it.
+
+## Clean-up rules
+
+When a page only needs a few elements removed, such as a cookie banner, tap **Tidy**. The
+page reloads with an `[x]` beside each block; tapping one hides that block on that site
+permanently.
+
+Rules are stored in `~/.proxipia/rules.txt`, one per line as `site##rule`, where a rule is
+a CSS selector or `:text(some phrase)`.
+
+Was this in response to Wikipedia's donate banner in particular? No comment.   
+Is it still relevant? Also no comment. Initially this 
+project used a headless browser (nope) but now that requests go through a desktop 
+browser-with-profile, ad blocking extensions can probably supersede Proxipia's own clean-up.
+
+## Limitations
+
+- **No forms.** You cannot post, comment or use a page's own search box.
+- **No script-driven controls.** Buttons and menus that depend on JavaScript are inert.
+
+## Troubleshooting
+
+[`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) explains each message the app can display and
+how to resolve it.
+
+## Development
+
+| Path | Contents |
+|---|---|
+| `proxy/` | The proxy (Kotlin) |
+| `newton/` | The Newton app (NewtonScript) |
+| `sites/` | Site scripts |
+| `simulator/` | A desktop preview window for the proxy's HTML port |
+| `bin/`, `tools/` | Launchers, build tools and test tools |
+
+    ./gradlew build              # build the proxy and run its tests
+    newton/test.sh               # run the app's logic tests
+    newton/test-emulator.sh      # test the app end to end in a headless Einstein
+
+- [`BUILD.md`](BUILD.md): building each component, the newt64 patches, NewtonScript
+  pitfalls.
+- [`tools/einstein-headless.md`](tools/einstein-headless.md): `bin/newton`, which drives a
+  headless Einstein from the command line.
+- [`NETWORK.md`](NETWORK.md): a worked example of putting a MessagePad on modern Wi-Fi.

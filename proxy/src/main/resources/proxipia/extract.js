@@ -149,8 +149,8 @@
       const p = el.parentElement && el.parentElement.tagName;
       return p === 'UL' || p === 'OL' ? `<li>${inner}</li>` : BM + inner + BM;
     }
-    // A table of data stays a table even where the site's narrow-screen styles stack its
-    // cells (Wikipedia does); a table used only for layout, shown as blocks, is flattened.
+    // A data table stays a table even where narrow-screen styles stack its cells (Wikipedia);
+    // a layout table, shown as blocks, is flattened.
     const dataTable = tag === 'TABLE' && (display.startsWith('table') ||
       /\b(wikitable|infobox)\b/.test(el.className || '') ||
       !!el.querySelector(':scope > tr > th, :scope > thead > tr > th, :scope > tbody > tr > th'));

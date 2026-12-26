@@ -37,7 +37,18 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
   screen (`Dim`, `DrawDim`: a pattern filled in `modeBic` from the app's own view, over the
   page view) and, when the load came from the address editor or the app opening, draws the
   mascot over it.
-- `newton/tests/*.newt`: newt64 tests for `logic.ns`.
+- `newton/native/sha1.c`, `newton/src/native.ns`: SHA-1's block function as machine code
+  (big-endian ARMv4), which the package carries as a function object of class
+  `BinCFunction` in `ProxLogic.nativeSha1`. `tools/native-build.sh` compiles the C with
+  clang and writes `native.ns`; run it after changing the C. `logic.ns` uses the machine
+  code when the slot is there (`Sha1Blocks`) and its own NewtonScript otherwise, which is
+  what newt64 tests. The code must stand alone (no calls out, no data outside the
+  function, no `BX`): `tools/native-blob.py` refuses anything else. It gets each
+  argument as a pointer to a pointer to the Ref and reads objects by their headers, as
+  the comments in `sha1.c` say; that layout is from Apple's `objects.h`, not from the
+  manuals in the skill.
+- `newton/tests/*.newt`: newt64 tests for `logic.ns`. `newton/tests/native-check.ns` is run
+  on the Newton by `test-emulator.sh` and checks the machine code against the NewtonScript.
 - `tools/newton-build.sh`, `tools/toolkit/`: package builder (prelude, `AddStepForm` and
   `StepDeclare`, epilogue).
 
@@ -45,7 +56,7 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
 
 - `newton/test.sh`: runs the logic tests. newt64 stops silently on an error and still exits 0,
   so a test passes only if it prints `ALL PASSED`.
-- `newton/build.sh`: joins `logic.ns` and `app.ns` into `newton/build/Proxipia.ns` and writes
+- `newton/build.sh`: joins `logic.ns`, `native.ns`, `mascot.ns` and `app.ns` into `newton/build/Proxipia.ns` and writes
   `newton/build/Proxipia.pkg`.
 - The local newt64 is patched (`src/newt_core/NewtBC.c`, `NBCGenCodeEnv`): upstream emits
   pop-handlers as `07 00 01`, and Newton OS only accepts `07 00 07`, so every
@@ -77,11 +88,25 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
 
 - newt64 runs the language only. The build runs the top level of the script, so it catches
   syntax errors and unknown names in templates; code inside methods is only compiled.
-- The app runs in Einstein (`~/Applications/Einstein.app`, ROM at `~/Newton/Einstein/717006`,
-  proxy at 127.0.0.1:8081); packages for the user to install go in `~/Newton`. Only the user
-  can see and operate the Einstein window: ask them to test, name the file and say what to
-  look for. They can save a screenshot (File > Screenshot) for you to read. Look up error
-  numbers in the skill's `errors.md` and `references/nie/nie-2.0/03-ref-constants-errors.md`.
+- The app runs in Einstein, and you can run it yourself: `bin/newton` drives a headless
+  Einstein with a Newton of its own (`start`, `app` to build, reinstall and open, `open`,
+  `go URL`, `tap`, `drag`, `ns 'CODE'`, `wait`, `shot FILE.png`, `sheet`, then Read the
+  PNG). After changing the app, check it there before reporting. Use `open`, `close` and
+  `go`, not `ns` calls of the app's methods: they handle the Internet Enabler's Connect
+  slip, which comes up at every open, and they fail aloud. `tools/einstein-headless.md` has
+  the build, the screen positions and the traps. The proxy must be running at
+  127.0.0.1:8081.
+- `newton/test-emulator.sh` checks opening and loading on that Newton, and that `open`,
+  `go` and `close` end where the pen and keyboard do (`ALL PASSED`); run it after changing
+  `bin/newton` or how the app connects, opens or closes. A new shortcut in `bin/newton`
+  that stands in for something a person does needs a check there against the real input.
+  Its one skipped check is a known app bug (a Connect slip outlives the app). `docs/demo/README.md` says how
+  the demo pages are made.
+- The user's own Einstein window (`~/Applications/Einstein.app`, ROM at
+  `~/Newton/Einstein/717006`) is separate and only they can operate it; packages for them
+  to install go in `~/Newton`. Look up error numbers in the skill's `errors.md` and
+  `references/nie/nie-2.0/03-ref-constants-errors.md`.
+- Pictures of Prefs show the proxy's key: blank it out in anything meant to be shared.
 
 ### Rules
 
@@ -110,7 +135,13 @@ whole, a 43 KB picture stalled just short of its end in Einstein. With a key (`S
 `~/.proxipia/key`) the app first sends `hello NONCE` and reads 56 bytes (the proxy's nonce
 as 16 hex digits and a 40-digit HMAC-SHA1 tag), then sends `auth TAG REQUEST`; the hash is
 written out in `logic.ns` (`Sha1`, `Hmac`, `Tag`), and the tests on both sides use the same
-known values. newt64 has no `Bxor` (a Newton does), so the tests define one. The frames
+known values. The reply to an `auth` request has a 40-digit tag between its length and its
+bytes (`SharedKey.replyTag`, `ReplyTag` in `logic.ns`): HMAC-SHA1 over the bytes, then
+`reply`, both nonces, the length as eight digits and the request. The app checks it in
+`GotAll` before it unflattens anything, which is the work the machine code is for. A
+refusal is tagged too. App and proxy must change together when this does. The app's nonce
+(`logic:Nonce`) starts with a count of the app's openings, kept in Prefs (`opens`) and
+saved once per opening, and a count of requests since, so it never repeats. newt64 has no `Bxor` (a Newton does), so the tests define one. The frames
 are built in `NewtonPage.kt` and `Images.toNewtonBitmap` (a table is block kind 9 with `n`
 columns, `w` column shares and `r` rows of cell blocks); block kinds and style bits there
 must match the constants at the top of `logic.ns`.

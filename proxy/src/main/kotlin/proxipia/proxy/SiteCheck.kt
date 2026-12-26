@@ -1,8 +1,7 @@
 package proxipia.proxy
 
-// For working on site scripts: what a page came to for the Newton, as text that is quick to
-// read (an outline), what looks wrong with it whatever the site (warnings), and which of
-// the text a reader sees on the real page it lacks (missing). bin/site-snap prints these.
+// For working on site scripts: a page's outline, what looks wrong with it (warnings) and
+// the text of the real page it lacks (missing). bin/site-snap prints these.
 object SiteCheck {
     private val KINDS = mapOf(
         NewtonPage.PARA to "p", NewtonPage.H1 to "H1", NewtonPage.H2 to "H2", NewtonPage.H3 to "H3", NewtonPage.ITEM to "li",
@@ -14,8 +13,8 @@ object SiteCheck {
         return if (one.length > most) one.take(most - 1) + "…" else one
     }
 
-    // One line a block: its number, kind, marks (s serif, c centred, a number of links) and
-    // how it begins. A long block also shows its length.
+    // One line a block: number, kind, marks (s serif, c centred, a number of links) and how
+    // it begins.
     fun outline(blocks: List<NewtonBlock>): String = buildString {
         blocks.forEachIndexed { i, b ->
             val marks = (if (b.serif) "s" else "") + (if (b.center) "c" else "") + (if (b.links.isNotEmpty()) b.links.size.toString() else "")
@@ -30,7 +29,7 @@ object SiteCheck {
         }
     }
 
-    // Things that are wrong on any site. Each is a line to read, not a verdict.
+    // Each is a line to read, not a verdict.
     fun warnings(blocks: List<NewtonBlock>, scripted: Boolean = true): List<String> {
         val out = ArrayList<String>()
         if (blocks.isEmpty()) return listOf("the page came to nothing")
@@ -62,9 +61,8 @@ object SiteCheck {
 
     private fun plain(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
-    // The lines a reader sees on the real page (its innerText) that the HTML made for the
-    // Newton lacks, longest first. A line counts as there if its start is: summaries are
-    // often cut short on purpose. Lines shorter than least are not looked at.
+    // Lines of the real page's innerText that the Newton's HTML lacks, longest first. A line
+    // counts as there if its start is: summaries are often cut short on purpose.
     fun missing(seen: String, html: String, least: Int = 30): Missing {
         val have = plain(org.jsoup.Jsoup.parse(html).text())
         val vocabulary = have.split(' ').toHashSet()
@@ -75,8 +73,7 @@ object SiteCheck {
         for (line in lines) {
             val p = plain(line)
             total += p.length
-            // A short line a script has put in other words or another order (points, a
-            // name and a time) is there if nearly all its words are.
+            // A short line reworded or reordered by a script is there if nearly all its words are.
             val words = p.split(' ').filter { it.length >= 2 }
             val reworded = p.length < 120 && words.size >= 3 && words.count { it in vocabulary } * 10 >= words.size * 9
             if (have.contains(p.take(60)) || reworded) kept += p.length else lost += line
