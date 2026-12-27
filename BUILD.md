@@ -1,12 +1,15 @@
 # Building Proxipia
 
+To use Proxipia you only need to run the proxy: a built package of the Newton app is on the
+[Releases](https://github.com/jamesbperry/proxipia/releases) page. This is for changing it.
+
 Proxipia has three components, each built separately:
 
 | Component | Directory | Toolchain | Output |
 |---|---|---|---|
 | Proxy | `proxy/` | Gradle, JDK | Run with `bin/proxy` |
 | Desktop simulator | `simulator/` | Gradle, JDK | Run with `bin/sim` |
-| Newton app | `newton/` | newt64 (patched) | `newton/build/Proxipia.pkg` |
+| Newton app | `newton/` | [optickit](#2-the-newton-tools), newt64 (patched) | `newton/build/Proxipia.pkg` |
 
 The proxy and simulator are conventional Gradle projects. The Newton app has an unusual
 toolchain and several pitfalls, and most of this document is about it.

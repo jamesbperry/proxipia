@@ -34,29 +34,31 @@ little guys and their cool 4MB of RAM.
   rather than HTML, so there is no parser on the device, and lays them out with native
   views.
 - **[A shared key](#security)** adds mutual authentication and integrity verification
-  between the app and the proxy. A MessagePad gets it by [pairing](#on-a-messagepad-pair-it):
+  between the app and the proxy. A MessagePad gets it by [pairing](#if-using-a-real-messagepad-quick-pairing):
   nobody writes it out. Einstein on the same machine needs none.
 - **[Site scripts](#site-scripts)** are optional per-site layouts. Three are included, and
   the tooling to generate more is part of the repository.
 
 ## Requirements
 
-- **Host:** a recent JDK, and Microsoft Edge or Google Chrome. macOS only for now: the
+- **Proxy Host:** a recent JDK, and Microsoft Edge or Google Chrome. macOS only for now: the
   proxy is portable JVM code, but the launcher scripts in `bin/` are macOS-specific.
-- **Newton:** a MessagePad 2000 or 2100 with Newton OS 2.1, Newton Internet Enabler and a
-  network card, or the [Einstein](https://github.com/pguyot/Einstein) emulator configured
+- **Newton or Newton Emulator:** a MessagePad 2000 or 2100 with Newton OS 2.1, Newton Internet Enabler and a
+  network card; or the [Einstein](https://github.com/pguyot/Einstein) emulator configured
   the same way.
-- **To build the app:** newt64 with two patches. See [`BUILD.md`](BUILD.md).
 
 ## Quick start
 
-Build the app once, and install `newton/build/Proxipia.pkg` on the Newton, removing any
-earlier version first:
+1. Download the Newton app: `Proxipia.pkg` from the newest release on the
+   [Releases](https://github.com/jamesbperry/proxipia/releases) page, and install it on the
+   Newton, removing any earlier version first. Or if using Einstein emulator, drag the .pkg onto the window.
+2. Clone this repo so you have the proxy application (and other goodies)
 
-    newton/build.sh
+       git clone https://github.com/jamesbperry/proxipia.git
+       cd proxipia
 
-What comes next depends on which Newton it is. An emulated one on the same machine needs
-no setup; a real one is paired with the proxy.
+3. Start the proxy and connect to it. An emulated Newton on the same machine needs no
+   setup; a real Newton must be paired with the proxy.
 
 | | In Einstein, same machine | On a MessagePad                                                         |
 |---|---|-------------------------------------------------------------------------|
@@ -65,7 +67,7 @@ no setup; a real one is paired with the proxy.
 | Key | None | Made by `--pair` and sent to the Newton (advanced: or entered manually) |
 | On the Newton | Tap **Connect** | Enter address and port, tap **Pair**, type six digits at the proxy      |
 
-### In Einstein Emulator: Local Mode
+### If using Einstein Emulator: Local Mode
 
 1. Start the proxy:
 
@@ -78,7 +80,7 @@ There is no address, key or pairing: the proxy accepts connections from this mac
 only. To use Einstein with a keyed proxy instead, uncheck Local Mode and follow the
 MessagePad steps.
 
-### On a real MessagePad: Quick Pairing
+### If using a real MessagePad: Quick Pairing
 
 The Newton has to be on a network that reaches the host. [`NETWORK.md`](NETWORK.md)
 documents one way to connect its 802.11b card to a modern network.
@@ -132,7 +134,7 @@ It behaves like a browser... mostly. What is specific to Proxipia:
 | `--allow-client ADDR` | Accept connections only from the local machine and `ADDR`. Repeatable.                                   |
 | `--host ADDR` | Listen on one address instead of all of them.                                                            |
 | `--new-key` | Replace the key with a new one and print it, to be written on the Newton by hand.                        |
-| `--development` | Also open the local web port that the [site-script tools](#writing-your-own) use.                        |
+| `--development` | Also open the local web port that the [site-script tools](#clauding-your-own) use.                        |
 | `--chrome` | Use Google Chrome instead of Microsoft Edge.                                                             |
 | `--port N` | Serve the app on a port other than 5450.                                                                 |
 
@@ -172,7 +174,7 @@ machine only.
 
 `bin/proxy --pair` makes a new key and hands it to the app, so that only the proxy's
 address and port are ever written on the Newton. The steps are in
-[Quick start](#on-a-messagepad-pair-it). What happens underneath:
+[Quick start](#if-using-a-real-messagepad-quick-pairing). What happens underneath:
 
 - **The key is never sent in the clear.** The two sides agree on a secret by X25519, and
   the key travels hidden under it, so reading the network during pairing does not give
@@ -293,9 +295,18 @@ how to resolve it.
     newton/test.sh               # run the app's logic tests
     newton/test-emulator.sh      # test the app end to end in a headless Einstein
 
-The Newton app is built and tested with shared tools from
-[`optickit`](https://github.com/jamesbperry/optickit), cloned beside this
-repository. The proxy does not need them.
+### Building the Newton app (optional)
+
+The app is built with [`optickit`](https://github.com/jamesbperry/optickit), my Newton
+development tools, cloned beside this repository, and a patched
+[newt64](https://github.com/jamesbperry/optickit/blob/master/docs/newt64.md) compiler:
+
+    git clone https://github.com/jamesbperry/optickit.git ../optickit
+    newton/build.sh              # writes newton/build/Proxipia.pkg
+
+The emulator test and `bin/newton` need `optickit` too. The proxy does not.
+
+### More documentation
 
 - [`BUILD.md`](BUILD.md): building each component, the newt64 patches, NewtonScript
   pitfalls.
