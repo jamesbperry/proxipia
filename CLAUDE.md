@@ -61,7 +61,7 @@ are inside that skill. Anything learned that is not about Proxipia belongs there
   the SHA-1 machine code against the NewtonScript, the second X25519 against RFC 7748.
   Each is one line sent through `bin/newton ns`, which takes about 2000 characters at
   most: a longer one fails there as a syntax error (-48601), and crashes newt64.
-- `newton/src/icon.txt`: the icon in Extras, one character a pixel; `build.sh` converts it.
+- `newton/src/icon.png`: the icon in Extras (black, white, transparent); `build.sh` converts it.
 - `newton/newton.sh`: tells the shared `bin/newton` about this app and adds `go`. `newton/ref/`
   has the pictures it and the emulator tests look for. A command that only makes sense for
   Proxipia goes here (`cmd_NAME`); one any app could use goes in `optickit`.

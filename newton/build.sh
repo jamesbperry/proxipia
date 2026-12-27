@@ -9,7 +9,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$here/build"
 {
     cat "$here/src/logic.ns" "$here/src/native.ns" "$here/src/mascot.ns" "$here/src/app.ns"
-    # The icon in Extras, drawn in text.
-    "$NEWTON_DEV/tools/newton-icon.py" "$here/src/icon.txt"
+    # The icon in Extras.
+    "$NEWTON_DEV/tools/newton-icon.py" "$here/src/icon.png"
 } > "$here/build/Proxipia.ns"
 "$NEWTON_DEV/tools/newton-build.sh" "$here/build/Proxipia.ns" "${1:-$here/build/Proxipia.pkg}"
