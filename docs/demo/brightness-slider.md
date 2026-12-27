@@ -67,4 +67,4 @@ display, which is why it is adjustable.
     bin/newton shot photo.png               # the screen, 320 x 480, sixteen grays
 
 `bin/newton` drives a headless build of the Einstein emulator: see
-`tools/einstein-headless.md`. The key in the Settings pictures has been blanked out.
+`newton/EMULATOR.md`. The key in the Settings pictures has been blanked out.

@@ -74,4 +74,4 @@ installed, and the pages opened, scrolled and captured, with a single tool:
 
 For the "without" images the script was temporarily removed while the same pages were
 reloaded (the proxy re-reads `sites/` on every request), then restored. The article is the one
-the tap on the front page opened. `tools/einstein-headless.md` describes the emulator.
+the tap on the front page opened. `newton/EMULATOR.md` describes the emulator.

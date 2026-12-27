@@ -1,5 +1,5 @@
 // Sha1Blocks as machine code for the Newton's processor: 1504 bytes. Made by
-// tools/native-build.sh from newton/native; do not edit by hand.
+// native-compile.sh from the C source; do not edit by hand.
 ProxLogic.nativeSha1 := {
 	class: 'BinCFunction,
 	numArgs: 4,
@@ -39,7 +39,7 @@ ProxLogic.nativeSha1 := {
 		"5A8279996ED9EBA18F1BBCDCCA62C1D6", 'binary),
 };
 // X25519 as machine code for the Newton's processor: 2120 bytes. Made by
-// tools/native-build.sh from newton/native; do not edit by hand.
+// native-compile.sh from the C source; do not edit by hand.
 ProxLogic.nativeX25519 := {
 	class: 'BinCFunction,
 	numArgs: 3,

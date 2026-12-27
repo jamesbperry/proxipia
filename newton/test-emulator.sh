@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Checks, on the headless Newton, that bin/newton can still open Proxipia and load a page,
 # and that its shortcuts end where a person's pen and keyboard end.
-# It needs the headless emulator (tools/einstein-headless.md), the proxy running on this Mac
+# It needs the headless emulator (docs/einstein-headless.md in optickit), the proxy running on this Mac
 # and the network. It starts the Newton if it is not running and leaves it as it found it.
 #
 #   1. Opened with nothing done about it, the app is stopped by the Internet Enabler's
 #      Connect slip. If this fails, the slip has moved or changed (or no longer comes up) and
-#      tools/newton-ref/connect-slip.png no longer says anything: the later steps would
+#      tools/ref/connect-slip.png there no longer says anything: the later steps would
 #      then pass without bin/newton open having been tested.
 #   2. bin/newton open leaves no Connect slip and no card slip on screen.
 #   3. bin/newton go then loads a page: example.com's first line is on screen.
@@ -24,16 +24,20 @@
 # Prints ALL PASSED, or what failed and the screenshot to look at.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-n="$here/../bin/newton"; png="$here/../tools/newton_png.py"; ref="$here/../tools/newton-ref"
+. "$here/../bin/newton-dev.sh"
+n="$here/../bin/newton"; png="$NEWTON_DEV/tools/newton_png.py"
 work="$(mktemp -d)"; failed=0
 was_running=0; "$n" status | grep -q '^Running' && was_running=1
+
+# A reference picture: Proxipia's own, or a system slip from the shared tools.
+ref() { if [ -f "$here/ref/$1" ]; then echo "$here/ref/$1"; else echo "$NEWTON_DEV/tools/ref/$1"; fi; }
 
 pass() { echo "ok    $1"; }
 fail() { echo "FAIL  $1"; failed=1; }
 
 check() { # check NAME yes|no REF X Y: is that reference on the screen?
     "$n" shot "$work/$1.png" > /dev/null
-    if "$png" match "$work/$1.png" "$ref/$3" "$4" "$5"; then got=yes; else got=no; fi
+    if "$png" match "$work/$1.png" "$(ref "$3")" "$4" "$5"; then got=yes; else got=no; fi
     if [ "$got" = "$2" ]; then pass "$1"; else fail "$1 (see $work/$1.png)"; fi
 }
 
@@ -47,7 +51,7 @@ same() { # same NAME A B X Y W H: do two saved screens agree there?
 # A page with pictures can hold still between two of them: wait, and wait again.
 rest() { sleep 4; "$n" wait 60; sleep 3; "$n" wait 30; }
 keep() { "$n" shot "$work/$1.png" > /dev/null; }
-slip_up() { "$n" shot "$work/.slip.png" > /dev/null; "$png" match "$work/.slip.png" "$ref/connect-slip.png" 80 195; }
+slip_up() { "$n" shot "$work/.slip.png" > /dev/null; "$png" match "$work/.slip.png" "$(ref connect-slip.png)" 80 195; }
 
 # What a person does, with the pen and a keyboard and nothing else.
 pen_open() {

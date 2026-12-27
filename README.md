@@ -293,9 +293,13 @@ how to resolve it.
     newton/test.sh               # run the app's logic tests
     newton/test-emulator.sh      # test the app end to end in a headless Einstein
 
+The Newton app is built and tested with shared tools from
+[`optickit`](https://github.com/jamesbperry/optickit), cloned beside this
+repository. The proxy does not need them.
+
 - [`BUILD.md`](BUILD.md): building each component, the newt64 patches, NewtonScript
   pitfalls.
-- [`tools/einstein-headless.md`](tools/einstein-headless.md): `bin/newton`, which drives a
+- [`newton/EMULATOR.md`](newton/EMULATOR.md): `bin/newton`, which drives a
   headless Einstein from the command line.
 - [`NETWORK.md`](NETWORK.md): a worked example of putting a MessagePad on modern Wi-Fi.
 

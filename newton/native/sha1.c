@@ -1,5 +1,5 @@
 // SHA-1's block function as machine code for the Newton (StrongARM: ARMv4, big-endian).
-// tools/native-build.sh compiles it into src/native.ns as a BinCFunction object.
+// newton/native-build.sh compiles it into src/native.ns as a BinCFunction object.
 // It must stand alone: no calls out, no outside data, nothing to relocate.
 // native/sha1_test.c runs the same C on the Mac against known values.
 

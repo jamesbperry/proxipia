@@ -26,9 +26,14 @@ from site scripts.
 
 ## Newton app in NewtonScript
 
-Targets Newton OS 2.1 on a MessagePad 2100 with Newton Internet Enabler. For any NewtonScript
-work, use the `newtonscript` skill (`.claude/skills/newtonscript/`): a language cheat sheet and
-Apple's manuals split by chapter, including the Internet Enabler guides in `references/nie/`.
+Targets Newton OS 2.1 on a MessagePad 2100 with Newton Internet Enabler.
+
+The tools and the general knowledge are shared between Newton projects, in the
+`optickit` repository, expected beside this one (`NEWTON_DEV` names it if not;
+`bin/newton-dev.sh` finds it). For any NewtonScript work use its `newtonscript` skill: read
+`language.md` and `toolchain.md` (what compiles and then fails on a Newton, newt64's
+differences, machine code in packages) before writing code. Paths like `references/npr/` below
+are inside that skill. Anything learned that is not about Proxipia belongs there, not here.
 
 ### Layout
 
@@ -41,31 +46,25 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
   screen (`Dim`, `DrawDim`: a pattern filled in `modeBic` from the app's own view, over the
   page view) and, when the load came from the address editor or the app opening, draws the
   mascot over it.
-- `newton/native/sha1.c`, `newton/src/native.ns`: SHA-1's block function as machine code
-  (big-endian ARMv4), which the package carries as a function object of class
-  `BinCFunction` in `ProxLogic.nativeSha1`. `tools/native-build.sh` compiles the C with
-  clang and writes `native.ns`; run it after changing the C. `logic.ns` uses the machine
+- `newton/native/sha1.c`, `newton/src/native.ns`: SHA-1's block function as machine code,
+  which the package carries in `ProxLogic.nativeSha1`. `newton/native-build.sh` compiles the
+  C and writes `native.ns`; run it after changing the C. `logic.ns` uses the machine
   code when the slot is there (`Sha1Blocks`) and its own NewtonScript otherwise, which is
-  what newt64 tests. The code must stand alone (no calls out, no data outside the
-  function, no `BX`): `tools/native-blob.py` refuses anything else. It gets each
-  argument as a pointer to a pointer to the Ref and reads objects by their headers, as
-  the comments in `sha1.c` say; that layout is from Apple's `objects.h`, not from the
-  manuals in the skill.
+  what newt64 tests.
 - `newton/native/x25519.c`: X25519 for pairing, built the same way into
   `ProxLogic.nativeX25519(out, number, point)` (three 32-byte binary objects). There is no
   NewtonScript version: without the slot the app offers no Pair button. It uses 13-bit
-  limbs so that every product fits the plain 32-bit multiply: Einstein does not run the
-  long multiplies (UMULL and its kin), which a StrongARM has, and `native-blob.py` refuses
-  them. The compiler also makes one out of a loop whose turns it can count by dividing, so
-  a refusal there means rewriting the loop. `native-blob.py` fills in calls between
-  functions of the same file; anything else that needs relocating it still refuses.
+  limbs so that every product fits the plain 32-bit multiply, since Einstein does not run
+  the long ones.
 - `newton/tests/*.newt`: newt64 tests for `logic.ns`. `newton/tests/native-check.ns` and
   `native-check-x25519.ns` are run on the Newton by `test-emulator.sh`: the first checks
   the SHA-1 machine code against the NewtonScript, the second X25519 against RFC 7748.
   Each is one line sent through `bin/newton ns`, which takes about 2000 characters at
   most: a longer one fails there as a syntax error (-48601), and crashes newt64.
-- `tools/newton-build.sh`, `tools/toolkit/`: package builder (prelude, `AddStepForm` and
-  `StepDeclare`, epilogue).
+- `newton/src/icon.txt`: the icon in Extras, one character a pixel; `build.sh` converts it.
+- `newton/newton.sh`: tells the shared `bin/newton` about this app and adds `go`. `newton/ref/`
+  has the pictures it and the emulator tests look for. A command that only makes sense for
+  Proxipia goes here (`cmd_NAME`); one any app could use goes in `optickit`.
 
 ### Commands
 
@@ -73,54 +72,20 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
   so a test passes only if it prints `ALL PASSED`.
 - `newton/build.sh`: joins `logic.ns`, `native.ns`, `mascot.ns` and `app.ns` into `newton/build/Proxipia.ns` and writes
   `newton/build/Proxipia.pkg`.
-- The local newt64 is patched (`src/newt_core/NewtBC.c`, `NBCGenCodeEnv`): upstream emits
-  pop-handlers as `07 00 01`, and Newton OS only accepts `07 00 07`, so every
-  `try ... onexception` failed on the Newton with -48805 (unknown bytecode). A fresh clone
-  needs the same one-line fix. -48805 is missing from Apple's error table.
-- A second local newt64 patch (`NBCGenIfThenElse`, same file): upstream compiles an `if`
-  without an `else`, where its value is used (last expression of a method, right side of
-  `:=`), to push nothing when the condition is false. newt64 tolerates that; the Newton
-  reports `evt.ex.abt.bus` a little later. `build.sh` refuses to build without both patches.
-- Still unpatched: a bare `return;` and an empty function body also return with nothing on
-  the stack. Write `return nil;` and give every function a value.
-- Top-level `name := value` variables (such as `kAppSymbol`) exist only during the build.
-  Code that runs on the Newton must use `constant` or a literal, or it fails with -48807.
-- `vfPen(n)`, `vfInset(n)` and the other functions in `prelude.ns` also exist only during the
-  build: fine in a template's slot value, an undefined function (-48808) inside a method.
-- `<<` and `>>` compile to calls of `shiftLeft` and `shiftRight`, which a Newton does not
-  have (-48808). newt64 also does not fold a constant's expression, so a `constant` defined
-  with a shift failed wherever a method used it: `vVisible` in the page's divider did. The
-  shift-defined constants in `tools/toolkit/prelude.ns` are now written as numbers; never use
-  a shift in code for the Newton (multiply or `div` instead).
-- Known and not understood: the same source can fail in Einstein depending on where
-  newt64 happens to put things in the package. With a function's literals lying across a
-  4 KB boundary of the package file (seen with `Layout`'s, the fourth literal first on
-  the new page), the first page shown after opening failed with -48411 ("expected a
-  function", the value a view) in `ShowReply` at "page laid out". Later calls worked, and
-  the literals read back right. Moving everything by 40 bytes cured it; the same crossing
-  one page later failed again, and with the sixth literal first on the page it worked.
-  Whether a MessagePad does the same is not known. If a build fails oddly in Einstein and
-  the source looks right, add a few bytes anywhere in the source and try again before
-  hunting further.
 - `newton/tests/probe.ns` is a probe app for the Newton or Einstein: it runs small pieces of
   code and lists which fail there. Build it like `build.sh` does, with `logic.ns` in front.
-- newt64 is at `~/src/NEWT64/build/newt64` (both scripts default to it; override with `NEWT64`).
-- In newt64, `P(x)` prints any object and `Print(x)` prints a string. `"\n"` is 10 there and 13
-  on a Newton. `ReadPkg(LoadBinary(path))` reads a built package back; it shows negative
-  integers as large positive ones.
+- newt64 is at `~/src/NEWT64/build/newt64` (the scripts default to it; override with `NEWT64`).
 
 ### What can be checked here, and what needs a Newton
 
-- newt64 runs the language only. The build runs the top level of the script, so it catches
-  syntax errors and unknown names in templates; code inside methods is only compiled.
 - The app runs in Einstein, and you can run it yourself: `bin/newton` drives a headless
   Einstein with a Newton of its own (`start`, `app` to build, reinstall and open, `open`,
   `go URL`, `tap`, `drag`, `ns 'CODE'`, `wait`, `shot FILE.png`, `sheet`, then Read the
   PNG; `rotate landscape|portrait` and `buttons left|right` for the turned screen, which
   the bar's buttons follow through `ReorientToScreen` and `logic:ButtonBar`). After changing the app, check it there before reporting. Use `open`, `close` and
   `go`, not `ns` calls of the app's methods: they handle the Internet Enabler's Connect
-  slip, which comes up at every open, and they fail aloud. `tools/einstein-headless.md` has
-  the build, the screen positions and the traps. The proxy must be running at
+  slip, which comes up at every open, and they fail aloud. `newton/EMULATOR.md` has
+  the screen positions and the traps. The proxy must be running at
   127.0.0.1:5450.
 - `newton/test-emulator.sh` checks opening and loading on that Newton, and that `open`,
   `go` and `close` end where the pen and keyboard do (`ALL PASSED`); run it after changing
@@ -136,12 +101,7 @@ Apple's manuals split by chapter, including the Internet Enabler guides in `refe
 
 ### Rules
 
-- Before using a Newton proto, function, method or special slot, find its entry in the
-  *Newton Programmer's Reference* (`references/npr/`) or the Internet Enabler guide
-  (`references/nie/nie-2.0/`); do not rely on memory. If no book has it, say it is unverified.
 - Keep logic in `logic.ns` with a test; keep view templates thin.
-- Never use desktop-only functions in code that runs on the Newton (newt64's file I/O,
-  `MakeBinaryFromHex`, `MakePkg`, `SaveBinary`, `MakeNSOF`, `MakeIconFromFile`).
 - Developer signature: `TRH`. The app symbol is `'|Proxipia:TRH|`.
 
 ### The wire format

@@ -38,9 +38,6 @@ build
 # The Gradle wrapper jar must be committed
 !gradle/wrapper/gradle-wrapper.jar
 
-# Original downloads behind the Newton Internet Enabler notes (PDFs, installers)
-.claude/skills/newtonscript/references/nie/source/
-
 # macOS and IDE files
 .DS_Store
 .idea/

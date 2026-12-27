@@ -2,7 +2,7 @@
 
 Demonstrations of Proxipia, illustrated with the Newton's own screen. Every image is
 captured from the app running in the headless emulator (`bin/newton`,
-`tools/einstein-headless.md`); none are drawn or mocked up.
+`newton/EMULATOR.md`); none are drawn or mocked up.
 
 ## Making one
 

@@ -49,46 +49,21 @@ Simulator options: `--proxy URL`, `--zoom 1..8`, `--landscape`, `--url ADDRESS`.
 `--snapshot FILE [--full]` writes a PNG without opening a window, and
 `--selftest FILE [--click X,Y]` drives the real window and saves a screenshot.
 
-## 2. The Newton toolchain: newt64
+## 2. The Newton tools
 
-The app is written in NewtonScript and compiled on the host by **newt64**, an open-source
-NewtonScript interpreter and compiler. No Apple development tools and no Newton are needed
-to build.
+The app is written in NewtonScript and built with tools shared between Newton projects, in
+[`optickit`](https://github.com/jamesbperry/optickit). Clone it beside this
+repository (or set `NEWTON_DEV` to where it is):
 
-newt64 requires `cmake`, a C compiler, `bison` and `flex`. On macOS the last three ship
-with the command-line tools (`xcode-select --install`), and `brew install cmake` provides
-the first.
+    git clone https://github.com/jamesbperry/optickit.git ../optickit
 
-### Clone, patch and build
+It uses **newt64**, an open-source NewtonScript compiler, which must be patched: unpatched, it
+builds packages without warnings that then fail on a Newton. Its `docs/newt64.md` says how to
+build it and why, and the package builder refuses an unpatched one. The scripts look for
+`~/src/NEWT64/build/newt64`, or wherever `NEWT64` says.
 
-    git clone https://github.com/MatthiasWM/NEWT64.git ~/src/NEWT64
-    cd ~/src/NEWT64
-    git checkout 0f1af40a847e2e6d5a620e9f9cfcd65cf45491b6
-    git apply /path/to/proxipia/tools/newt64-fixes.patch
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-    cmake --build build
-
-This produces `~/src/NEWT64/build/newt64`, which is where the scripts in `newton/` look
-for it. To use a different location, set `NEWT64=/path/to/newt64`.
-
-The patch was made against the commit shown. A later commit may work, but the patch may
-need to be applied by hand.
-
-### Why the patch is required
-
-Unpatched newt64 generates bytecode in two cases that its own interpreter accepts and
-Newton OS rejects. Packages build without warnings and then fail on the device.
-
-| Defect | Symptom on the Newton | Fix in `NewtBC.c` |
-|---|---|---|
-| The end of every `try ... onexception` block is emitted as `07 00 01`. Newton OS accepts only `07 00 07`. | Error **-48805** whenever a `try` executes. The code is absent from Apple's error tables; it means "unknown bytecode". | `NBCGenCodeEnv`: operand 7 instead of 1 |
-| An `if` without an `else`, in a position where its value is used (the last expression of a method, or the right-hand side of `:=`), pushes nothing when the condition is false. | "Sorry, a problem has occurred" with a large number, or `evt.ex.abt.bus` (a bus error), shortly after the method returns. | `NBCGenIfThenElse`: push `nil` in that case |
-
-`newton/build.sh` checks the tool for both fixes before building and aborts with a message
-if either is missing.
-
-Two further cases of the second defect are **not** fixed in the tool and must be avoided
-in source: a bare `return;` (write `return nil;`) and a function with an empty body.
+Two defects are **not** fixed in the tool and must be avoided in source: a bare `return;`
+(write `return nil;`) and a function with an empty body.
 
 ## 3. The Newton app
 
@@ -98,7 +73,7 @@ in source: a bare `return;` (write `return nil;`) and a function with an empty b
 
 `build.sh` concatenates `logic.ns`, `native.ns`, `mascot.ns` and `app.ns` from
 `newton/src/` into `newton/build/Proxipia.ns` and passes the result to
-`tools/newton-build.sh`. That script wraps it with `tools/toolkit/prelude.ns` (Newton OS
+the shared `tools/newton-build.sh`. That script wraps it with `prelude.ns` (Newton OS
 constants), `toolkit-ext.ns` and `epilogue.ns` (which writes the package), and runs newt64.
 
 A build succeeded only if it prints `Wrote package:`. Syntax errors appear as `E:` lines
@@ -113,7 +88,7 @@ individual sources.
   function name or a wrong argument count surfaces on the Newton, not at build time.
 - `newton/test.sh` covers `logic.ns` only: the code with no views and no Newton OS calls.
   `newton/test-emulator.sh` exercises the app itself in a headless Einstein
-  ([`tools/einstein-headless.md`](tools/einstein-headless.md)).
+  ([`newton/EMULATOR.md`](newton/EMULATOR.md)).
 
 ### Generated sources
 
@@ -125,7 +100,7 @@ the proxy nor a C compiler:
   `bin/proxy --write-mascot newton/src/mascot.ns`.
 - `native.ns` is the SHA-1 block function as ARM machine code, compiled from
   `newton/native/sha1.c`. After changing the C source, regenerate it with
-  `tools/native-build.sh`, which requires clang.
+  `newton/native-build.sh`, which requires clang.
 
 ## 4. Installing and running
 
@@ -198,6 +173,6 @@ bytes: bytes 33 to 36 of the package hold the build time. To compare the rest:
 `cmp -l` lists the bytes that differ. Differences confined to bytes 33 to 36, or none at
 all, mean the builds match. Anything else means the source or the tool differs.
 
-This document was verified that way: a fresh clone of newt64 at the commit above, patched
-with `tools/newt64-fixes.patch` and built as described in section 2, produced a package
+This document was verified that way: a fresh clone of newt64 at the commit `docs/newt64.md` names, patched
+with the shared `newt64-fixes.patch` and built as described there, produced a package
 that differed from one built with the original patched tool in bytes 35 and 36 only.

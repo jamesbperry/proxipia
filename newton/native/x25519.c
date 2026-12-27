@@ -1,14 +1,14 @@
 // X25519 (RFC 7748) as machine code for the Newton (StrongARM: ARMv4, big-endian), for
-// pairing: tools/native-build.sh compiles it into src/native.ns as a BinCFunction object.
+// pairing: newton/native-build.sh compiles it into src/native.ns as a BinCFunction object.
 // It must stand alone: no calls out and no outside data. Calls within this file are
-// allowed (tools/native-blob.py resolves them). native/x25519_test.c runs the same C on
+// allowed (native-blob.py resolves them). native/x25519_test.c runs the same C on
 // the Mac against the RFC's values.
 //
 // Numbers modulo 2^255 - 19 are twenty 13-bit limbs, lowest first, in 32-bit words.
 // Thirteen bits so that the product of two limbs, even after an addition or subtraction
 // that has not been carried, fits in 32 bits: the code may use only the plain 32-bit
 // multiply. A StrongARM has the long multiplies too, but the Einstein emulator does not
-// run them, and tools/native-blob.py refuses them. The ladder follows TweetNaCl (public
+// run them, and native-blob.py refuses them. The ladder follows TweetNaCl (public
 // domain).
 //
 // "Carried" below means: every limb at most 8191, but for the lowest, at most 8799.
